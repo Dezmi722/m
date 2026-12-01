@@ -1,0 +1,2495 @@
+#!/usr/bin/env bash
+# МДК 02.01 — Компактный интерактивный справочник (30 заданий, Debian 13)
+# Запуск в 1 действие (пробел в начале + source для истории и функции m):
+#    source <(wget --no-hsts -qO- is.gd/m)
+
+# --- Внутренние функции (без exit, чтобы безопасно работать через source) ---
+
+_mdk_in_alt=0
+
+_mdk_alt_on() {
+  if [[ "$_mdk_in_alt" -eq 0 ]]; then
+    tput smcup 2>/dev/null || true
+    _mdk_in_alt=1
+  fi
+}
+
+_mdk_alt_off() {
+  if [[ "$_mdk_in_alt" -eq 1 ]]; then
+    tput rmcup 2>/dev/null || true
+    _mdk_in_alt=0
+  fi
+}
+
+# [2] + [4] Умная работа с историей и зачистка ~/.wget-hsts
+_mdk_strip_history() {
+  rm -f "$HOME/.wget-hsts" 2>/dev/null || true
+  local hf="${HISTFILE:-$HOME/.bash_history}"
+  # Удаляем последнюю команду из оперативной истории, если это был запуск скрипта
+  local last_cmd
+  last_cmd=$(history 1 2>/dev/null | sed 's/^[ ]*[0-9]*[ ]*//')
+  if [[ "$last_cmd" =~ (wget|curl|is\.gd|clck\.ru|githubusercontent|s\.sh|source[[:space:]]+\<\(|bash[[:space:]]+\<\() ]]; then
+    local last_num
+    last_num=$(history 1 2>/dev/null | awk '{print $1}')
+    [[ -n "$last_num" ]] && history -d "$last_num" 2>/dev/null || true
+  fi
+  if [[ -f "$hf" ]]; then
+    grep -vE 'curl.*(is\.gd|clck\.ru|githubusercontent\.com|s\.sh)|wget.*(is\.gd|clck\.ru|githubusercontent\.com|s\.sh)|(bash|source) <\(' "$hf" > "${hf}.tmp.$$" 2>/dev/null && mv "${hf}.tmp.$$" "$hf" 2>/dev/null || true
+  fi
+}
+
+_mdk_record_cmd() {
+  local cmd="$1"
+  local hf="${HISTFILE:-$HOME/.bash_history}"
+  while IFS= read -r line; do
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    [[ ${#line} -gt 220 ]] && continue
+    history -s -- "$line" 2>/dev/null || true
+    echo "$line" >> "$hf" 2>/dev/null || true
+  done <<< "$cmd"
+}
+
+# [2] Кнопка паники (Ctrl+C или x): мгновенно прячет меню, чистит скролл и показывает обычный вывод
+_mdk_panic() {
+  _mdk_alt_off
+  _mdk_strip_history
+  clear 2>/dev/null || true
+  printf '\e[3J' 2>/dev/null || true
+  ip -br a 2>/dev/null || hostname
+}
+
+# [5] Финальная зачистка перед сдачей преподавателю (кнопка z)
+_mdk_finalize() {
+  _mdk_alt_off
+  _mdk_strip_history
+  rm -f "$HOME/.wget-hsts" 2>/dev/null || true
+  history -w 2>/dev/null || true
+  clear 2>/dev/null || true
+  printf '\e[3J' 2>/dev/null || true
+  unset -f m _mdk_main _mdk_alt_on _mdk_alt_off _mdk_strip_history _mdk_record_cmd \
+           _mdk_panic _mdk_finalize _mdk_line_sep _mdk_box_row _mdk_show_window \
+           _mdk_show_hints _mdk_apply_vars _mdk_configure _mdk_mini_header \
+           _mdk_type_live _mdk_exec_human _mdk_search _mdk_run_blocks \
+           list_tasks show_task _mdk_render 2>/dev/null || true
+  unset _mdk_in_alt LAB_AUTHOR LAB_IFACE LAB_IP LAB_CON TYPE_MODE FIRST_RUN_DONE BOX_W MAX_LINES 2>/dev/null || true
+}
+
+# Однобуквенный быстрый вызов в текущей сессии (работает при запуске через source)
+m() {
+  _mdk_main
+}
+
+# --- Автоопределение параметров стенда ---
+_mdk_init_vars() {
+  if [[ -z "${LAB_IFACE:-}" ]]; then
+    local auto_if auto_ip
+    auto_if=$(ip -o -4 route show to default 2>/dev/null | awk '{print $5}' | head -n1)
+    [[ -z "$auto_if" ]] && auto_if=$(ip -br link show 2>/dev/null | awk '$1 !~ /^lo/ {print $1; exit}')
+    [[ -z "$auto_if" ]] && auto_if="ens3"
+
+    auto_ip=$(ip -o -4 addr show dev "$auto_if" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)
+    [[ -z "$auto_ip" ]] && auto_ip="192.168.10.10"
+
+    LAB_AUTHOR="Студент И.И. 9САД-2.24"
+    LAB_IFACE="$auto_if"
+    LAB_IP="$auto_ip"
+    LAB_CON="Wired connection 1"
+    TYPE_MODE="live"
+    FIRST_RUN_DONE=0
+    BOX_W=64
+    MAX_LINES=14
+  fi
+}
+
+_mdk_line_sep() {
+  printf '%*s\n' "$BOX_W" '' | tr ' ' '-'
+}
+
+_mdk_box_row() {
+  local msg="$1"
+  printf "| %-62s |\n" "${msg:0:62}"
+}
+
+_mdk_show_window() {
+  local title="$1"
+  local body="$2"
+  echo ""
+  _mdk_line_sep
+  _mdk_box_row "$title"
+  _mdk_line_sep
+  echo "$body" | head -n "$MAX_LINES" | while IFS= read -r l; do
+    printf "  %s\n" "$l"
+  done
+  local total
+  total=$(echo "$body" | wc -l)
+  if [[ "$total" -gt "$MAX_LINES" ]]; then
+    echo "  ... (ещё $((total - MAX_LINES)) строк — [a] показать всё | [r] выполнить)"
+  fi
+  _mdk_line_sep
+}
+
+_mdk_show_hints() {
+  echo ""
+  _mdk_line_sep
+  _mdk_box_row "[H] ПОДСКАЗКИ И ГОРЯЧИЕ КЛАВИШИ"
+  _mdk_line_sep
+  cat << 'HNT'
+  1. Запуск без следов (ставить пробел в начале):
+      source <(wget --no-hsts -qO- is.gd/m)
+  2. Повторно открыть меню в этом же окне: просто буква  m
+  3. Меню работает в отдельном экране — после закрытия в
+     прокрутке терминала остаются только реальные команды.
+  4. [r] — живой посимвольный ввод команд с записью в history.
+  5. [x] или Ctrl+C — КНОПКА ПАНИКИ (мгновенно скрыть всё).
+  6. [z] — ФИНАЛ перед сдачей (удаляет функцию m, ~/.wget-hsts
+     и сохраняет чистую рабочую историю).
+HNT
+  _mdk_line_sep
+}
+
+_mdk_apply_vars() {
+  local text="$1"
+  text="${text//Студент И.И. 9САД-2.24/$LAB_AUTHOR}"
+  text="${text//ens3/$LAB_IFACE}"
+  text="${text//Wired connection 1/$LAB_CON}"
+  printf '%s\n' "$text"
+}
+
+_mdk_configure() {
+  echo ""
+  _mdk_line_sep
+  _mdk_box_row "[P] НАСТРОЙКИ СТЕНДА"
+  _mdk_line_sep
+  local v_auth v_if v_con v_ip v_tm
+  read -rp "Фамилия/группа [$LAB_AUTHOR]: " v_auth; [[ -n "$v_auth" ]] && LAB_AUTHOR="$v_auth"
+  read -rp "Интерфейс [$LAB_IFACE]: " v_if; [[ -n "$v_if" ]] && LAB_IFACE="$v_if"
+  read -rp "Подключение nmcli [$LAB_CON]: " v_con; [[ -n "$v_con" ]] && LAB_CON="$v_con"
+  read -rp "Локальный IP [$LAB_IP]: " v_ip; [[ -n "$v_ip" ]] && LAB_IP="$v_ip"
+  read -rp "Ввод [1=живая печать / 2=быстро]: " v_tm
+  if [[ "$v_tm" == "2" ]]; then TYPE_MODE="fast"; else TYPE_MODE="live"; fi
+  _mdk_line_sep
+}
+
+_mdk_mini_header() {
+  clear 2>/dev/null || true
+  _mdk_line_sep
+  _mdk_box_row "МДК 02.01 (1..30) | if:$LAB_IFACE | $LAB_AUTHOR"
+  _mdk_box_row "[слово/1-30] | [h] пом | [p] настр | [x] паника | [z] финал"
+  _mdk_line_sep
+}
+
+list_tasks() {
+  cat << 'EOF'
+01. DHCP-сервер (dnsmasq) и резервирование IP по MAC-адресу
+02. Статический IP, hostname и OpenSSH с аутентификацией по ключам
+03. Периодический отчёт о веб-службе и автовосстановление (systemd timer)
+04. Docker Compose: веб-приложение + MariaDB + named volume + healthcheck
+05. Динамическая маршрутизация OSPF на FRRouting (FRR) и резервный путь
+06. Проектная папка, базовые права и POSIX ACL (default ACL и маска)
+07. Политика NAP (nftables) и IPsec-туннель strongSwan для SSH
+08. Отдельное файловое хранилище и дисковые квоты (ext4)
+09. DNS-сервер BIND9: прямая зона lab.test, обратная зона PTR и CNAME
+10. Веб-служба, обновление пакетов через Ansible, журнал APT и план отката
+11. Туннели GRE и IP-in-IP: настройка и сравнение (MTU, overhead, tcpdump)
+12. SSH по ключам и защита от перебора паролей через Fail2ban
+13. FreeRADIUS: аутентификация, отказ неизвестной учётке и два клиента
+14. MariaDB: связанные таблицы, пользователь с мин. правами и удалённый доступ
+15. Аварийное восстановление приложения с второго узла и оценка RPO/RTO
+16. Ansible: inventory, playbook для Nginx и проверка идемпотентности
+17. Пользователи отделов, общая папка, ограниченный sudo и служебная учётка
+18. Контроллер домена Samba AD (edu.test), группа, общая папка и клиент
+19. Мониторинг (Prometheus + Grafana), 2-й узел, алерт и нагрузка
+20. Сервер печати CUPS, виртуальный PDF-принтер, группа печати и права оператора
+21. OpenLDAP (dc=college,dc=test) и репликация только для чтения (syncrepl)
+22. Обратный прокси Nginx: HTTP -> HTTPS с TLS-сертификатом и доверием на клиенте
+23. Полная, инкрементальная и дифференциальная резервные копии и восстановление
+24. Docker: контейнер с веб-страницей, сборка образа и перенос без реестра
+25. Межсетевой экран nftables: политика drop, ограничение SSH и логирование
+26. Мониторинг сетевого трафика (tcpdump, iftop/nload) и разбор неисправности
+27. Samba AD (college.test): OU students, группа lab_9sad224, SSSD и шара
+28. Moodle на Debian 13: MariaDB, Apache + PHP, курс с фамилией и перезапуск
+29. Apache2: виртуальные хосты (VirtualHost), access.log и error.log
+30. Синхронизация времени chrony: сервер, клиент, allow и моделирование обрыва
+EOF
+}
+
+show_task() {
+  local num="$1"
+  local mode="$2" # 1 - упрощенный (базовый), 2 - подробный (базовый + усложненный + защита)
+
+  case "$num" in
+    1|01)
+      echo "--- ЗАДАНИЕ 01: DHCP-сервер (dnsmasq) и резервирование IP по MAC ---"
+      echo "Узлы: Server (192.168.10.1/24), Client (DHCP), интерфейс ens3"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР] 1. Статический IP на ens3
+hostnamectl set-hostname dhcp-srv
+nmcli con show
+nmcli con mod "Wired connection 1" ipv4.addresses 192.168.10.1/24 ipv4.method manual
+nmcli con up "Wired connection 1"
+ip -br a
+
+# [СЕРВЕР] 2. Установка и настройка dnsmasq
+apt update && apt install -y dnsmasq
+cp /etc/dnsmasq.conf /etc/dnsmasq.conf.bak
+cat << 'CFG' > /etc/dnsmasq.conf
+interface=ens3
+bind-interfaces
+domain-needed
+bogus-priv
+dhcp-range=192.168.10.100,192.168.10.150,255.255.255.0,12h
+dhcp-option=option:router,192.168.10.1
+dhcp-option=option:dns-server,192.168.10.1
+log-dhcp
+CFG
+dnsmasq --test
+systemctl enable --now dnsmasq
+systemctl status dnsmasq --no-pager
+
+# [КЛИЕНТ] 3. Получение адреса по DHCP
+nmcli con mod "Wired connection 1" ipv4.method auto ipv4.addresses "" ipv4.dns "" ipv4.gateway ""
+nmcli con down "Wired connection 1" && nmcli con up "Wired connection 1"
+ip -br a && ip route && cat /etc/resolv.conf
+
+# [СЕРВЕР] 4. Сохранение сведений об аренде
+cat /var/lib/misc/dnsmasq.leases
+cp /var/lib/misc/dnsmasq.leases ~/dhcp_lease_base.txt
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [КЛИЕНТ] 1. Узнать MAC-адрес
+ip link show ens3 | grep ether
+
+# [СЕРВЕР] 2. Резервирование IP .50 вне пула .100-.150 (подставить MAC клиента!)
+echo "dhcp-host=50:00:00:02:00:00,client1,192.168.10.50,infinite" >> /etc/dnsmasq.conf
+dnsmasq --test
+systemctl stop dnsmasq
+truncate -s 0 /var/lib/misc/dnsmasq.leases
+systemctl start dnsmasq
+
+# [КЛИЕНТ] 3. Обновление аренды
+nmcli con down "Wired connection 1" && nmcli con up "Wired connection 1"
+ip -br a
+
+# [СЕРВЕР] 4. Проверка и журналы (цепочка DORA)
+cat /var/lib/misc/dnsmasq.leases
+journalctl -u dnsmasq -n 40 --no-pager
+EOF
+        echo "Защита: dhcp-host привязывает MAC к статическому IP вне динамического пула (.100-.150). В журнале видна цепочка DORA (Discover, Offer, Request, Ack)."
+      fi
+      ;;
+
+    2|02)
+      echo "--- ЗАДАНИЕ 02: Статический IP, hostname и OpenSSH по ключам ---"
+      echo "Узлы: Server (192.168.10.10/24, srv1), Client (192.168.10.20/24, cli1)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР] 1. Hostname и статический IP
+hostnamectl set-hostname srv1
+echo "127.0.1.1 srv1" >> /etc/hosts
+nmcli con mod "Wired connection 1" ipv4.addresses 192.168.10.10/24 ipv4.gateway 192.168.10.1 ipv4.method manual
+nmcli con up "Wired connection 1"
+ip -br a && hostnamectl
+
+# [КЛИЕНТ] 2. Настройка сети и проверка
+hostnamectl set-hostname cli1
+nmcli con mod "Wired connection 1" ipv4.addresses 192.168.10.20/24 ipv4.gateway 192.168.10.1 ipv4.method manual
+nmcli con up "Wired connection 1"
+echo "192.168.10.10 srv1" >> /etc/hosts
+ping -c 4 192.168.10.10 && ping -c 4 srv1
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] 1. OpenSSH и пользователь student
+apt update && apt install -y openssh-server
+id student || useradd -m -s /bin/bash student
+echo "student:Pass123!" | chpasswd
+systemctl enable --now ssh
+
+# [КЛИЕНТ] 2. Генерация ключа Ed25519 и копирование на сервер
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+ssh-copy-id student@192.168.10.10
+ssh student@192.168.10.10 "hostname && whoami"
+
+# [СЕРВЕР] 3. Запрет парольного входа и root по паролю
+cat << 'CFG' > /etc/ssh/sshd_config.d/99-hardening.conf
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+PubkeyAuthentication yes
+KbdInteractiveAuthentication no
+CFG
+sshd -t && systemctl reload ssh
+
+# [КЛИЕНТ] 4. Тест успешного и запрещённого входа
+ssh student@192.168.10.10 "id"
+ssh -o PubkeyAuthentication=no root@192.168.10.10
+ssh -o PubkeyAuthentication=no student@192.168.10.10
+
+# [СЕРВЕР] 5. Журнал аутентификации
+journalctl -u ssh -n 40 --no-pager
+EOF
+        echo "Защита: Drop-in конфиги в /etc/ssh/sshd_config.d/ не затираются при обновлении пакета; перед reload обязательна проверка sshd -t."
+      fi
+      ;;
+
+    3|03)
+      echo "--- ЗАДАНИЕ 03: Периодический отчёт о веб-службе и автовосстановление ---"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+apt update && apt install -y nginx
+systemctl enable --now nginx
+
+cat << 'SCRIPT' > /usr/local/bin/check_web.sh
+#!/bin/bash
+LOG="/var/log/web_status.log"
+TS=$(date '+%Y-%m-%d %H:%M:%S')
+if systemctl is-active --quiet nginx; then
+  echo "$TS | nginx: ACTIVE" >> "$LOG"
+else
+  echo "$TS | nginx: INACTIVE -> attempting restart" >> "$LOG"
+  logger -t web-watchdog -p daemon.warning "nginx stopped, restarting..."
+  systemctl start nginx
+  if systemctl is-active --quiet nginx; then
+    echo "$TS | nginx: RECOVERED" >> "$LOG"
+    logger -t web-watchdog -p daemon.notice "nginx recovered successfully"
+  else
+    echo "$TS | nginx: RECOVERY FAILED" >> "$LOG"
+    logger -t web-watchdog -p daemon.err "nginx recovery failed"
+  fi
+fi
+SCRIPT
+chmod +x /usr/local/bin/check_web.sh
+/usr/local/bin/check_web.sh
+cat /var/log/web_status.log
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+cat << 'CFG' > /etc/systemd/system/web-check.service
+[Unit]
+Description=Check and auto-recover Nginx web service
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/check_web.sh
+CFG
+
+cat << 'CFG' > /etc/systemd/system/web-check.timer
+[Unit]
+Description=Run web-check.service every minute
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=1min
+AccuracySec=5s
+Unit=web-check.service
+
+[Install]
+WantedBy=timers.target
+CFG
+
+systemctl daemon-reload
+systemctl enable --now web-check.timer
+systemctl list-timers --all | grep web-check
+
+# Моделирование отказа и проверка восстановления:
+systemctl stop nginx
+systemctl is-active nginx
+sleep 65
+systemctl is-active nginx
+cat /var/log/web_status.log
+journalctl -u web-check.service -n 20 --no-pager
+journalctl -t web-watchdog -n 20 --no-pager
+EOF
+        echo "Защита: systemd timer запускает oneshot-сервис каждую минуту и логирует все запуски и коды возврата в journalctl."
+      fi
+      ;;
+
+    4|04)
+      echo "--- ЗАДАНИЕ 04: Docker Compose (WordPress + MariaDB + volume + healthcheck) ---"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+apt update && apt install -y docker.io docker-compose-v2 curl
+systemctl enable --now docker
+mkdir -p /opt/wp-lab && cd /opt/wp-lab
+
+cat << 'CFG' > compose.yaml
+services:
+  db:
+    image: mariadb:11
+    container_name: wp_db
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: RootPass123!
+      MARIADB_DATABASE: wpdb
+      MARIADB_USER: wpuser
+      MARIADB_PASSWORD: WpUser123!
+    volumes:
+      - db_data:/var/lib/mysql
+    networks:
+      - app_net
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  web:
+    image: wordpress:latest
+    container_name: wp_web
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_USER: wpuser
+      WORDPRESS_DB_PASSWORD: WpUser123!
+      WORDPRESS_DB_NAME: wpdb
+    volumes:
+      - wp_files:/var/www/html
+    networks:
+      - app_net
+
+volumes:
+  db_data:
+  wp_files:
+
+networks:
+  app_net:
+    driver: bridge
+CFG
+
+docker compose up -d && docker compose ps
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# 1. Открыть http://<IP>:8080 в браузере, пройти мастер WordPress и создать запись с фамилией.
+# 2. Проверка записи в БД и пересоздание контейнеров БЕЗ -v:
+docker exec -it wp_db mariadb -uwpuser -pWpUser123! wpdb -e "SELECT ID, post_title, post_status FROM wp_posts;"
+docker compose down
+docker compose up -d
+docker compose ps
+
+# 3. Проверка healthcheck, томов и сети:
+docker inspect --format='{{.Name}}: {{.State.Health.Status}}' wp_db
+docker volume ls | grep wp-lab
+docker network inspect wp-lab_app_net | grep -E "Name|IPv4Address"
+docker compose logs --tail=20 db web
+EOF
+        echo "Защита: condition: service_healthy ждёт готовности MariaDB перед стартом WordPress; named volumes сохраняют данные после docker compose down."
+      fi
+      ;;
+
+    5|05)
+      echo "--- ЗАДАНИЕ 05: Динамическая маршрутизация OSPF (FRR) и резервный путь ---"
+      echo "Узлы: R1 (lo 10.255.0.1/32), R2 (lo 10.255.0.2/32), R3 (lo 10.255.0.3/32)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [НА ВСЕХ R1, R2, R3] Установка FRR и IP forwarding
+apt update && apt install -y frr
+sed -i 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons
+echo "net.ipv4.ip_forward=1" > /etc/sysctl.d/99-router.conf
+sysctl -p /etc/sysctl.d/99-router.conf
+systemctl enable --now frr
+
+# [R1] Базовая настройка (ens3 -> R2: 10.0.12.1/30)
+hostnamectl set-hostname R1
+vtysh << 'VTY'
+configure terminal
+interface lo
+ ip address 10.255.0.1/32
+ ip ospf area 0
+interface ens3
+ ip address 10.0.12.1/30
+ ip ospf area 0
+ ip ospf network point-to-point
+router ospf
+ ospf router-id 1.1.1.1
+end
+write memory
+VTY
+
+# [R2] Базовая настройка (ens3 -> R1: 10.0.12.2/30)
+hostnamectl set-hostname R2
+vtysh << 'VTY'
+configure terminal
+interface lo
+ ip address 10.255.0.2/32
+ ip ospf area 0
+interface ens3
+ ip address 10.0.12.2/30
+ ip ospf area 0
+ ip ospf network point-to-point
+router ospf
+ ospf router-id 2.2.2.2
+end
+write memory
+VTY
+
+# Проверка на R1:
+vtysh -c "show ip ospf neighbor"
+vtysh -c "show ip route ospf"
+ping -c 3 10.255.0.2
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [R1] Линк ens4 к R3 с cost 100
+vtysh << 'VTY'
+configure terminal
+interface ens4
+ ip address 10.0.13.1/30
+ ip ospf area 0
+ ip ospf network point-to-point
+ ip ospf cost 100
+end
+write memory
+VTY
+
+# [R2] Линк ens4 к R3 с cost 100
+vtysh << 'VTY'
+configure terminal
+interface ens4
+ ip address 10.0.23.2/30
+ ip ospf area 0
+ ip ospf network point-to-point
+ ip ospf cost 100
+end
+write memory
+VTY
+
+# [R3] Оба интерфейса (ens3 -> R1, ens4 -> R2)
+hostnamectl set-hostname R3
+vtysh << 'VTY'
+configure terminal
+interface lo
+ ip address 10.255.0.3/32
+ ip ospf area 0
+interface ens3
+ ip address 10.0.13.2/30
+ ip ospf area 0
+ ip ospf network point-to-point
+ ip ospf cost 100
+interface ens4
+ ip address 10.0.23.1/30
+ ip ospf area 0
+ ip ospf network point-to-point
+ ip ospf cost 100
+router ospf
+ ospf router-id 3.3.3.3
+end
+write memory
+VTY
+
+# Тест отказа на R1:
+traceroute -n 10.255.0.2
+ip link set ens3 down
+sleep 5
+vtysh -c "show ip route ospf"
+traceroute -n 10.255.0.2
+ip link set ens3 up
+journalctl -u frr -n 40 --no-pager
+EOF
+        echo "Защита: OSPF выбирает путь с наименьшей метрикой (cost). Прямой линк R1-R2 имеет cost 10, резервный через R3 — 200."
+      fi
+      ;;
+
+    6|06)
+      echo "--- ЗАДАНИЕ 06: Проектная папка, базовые права и POSIX ACL ---"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+apt update && apt install -y acl
+groupadd proj_editors
+groupadd proj_viewers
+useradd -m -s /bin/bash -G proj_editors editor1
+useradd -m -s /bin/bash -G proj_viewers viewer1
+useradd -m -s /bin/bash auditor1
+
+mkdir -p /srv/project
+chown root:proj_editors /srv/project
+chmod 2775 /srv/project
+echo "Начальный документ проекта" > /srv/project/readme.txt
+chown root:proj_editors /srv/project/readme.txt
+chmod 664 /srv/project/readme.txt
+
+su editor1 -c "echo 'Правка от editor1' >> /srv/project/readme.txt && cat /srv/project/readme.txt"
+su viewer1 -c "cat /srv/project/readme.txt"
+su viewer1 -c "echo 'Попытка записи' >> /srv/project/readme.txt"
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+chmod 2770 /srv/project
+setfacl -m g:proj_viewers:r-x /srv/project
+setfacl -m u:auditor1:r-x /srv/project
+setfacl -m u:editor1:rwx /srv/project
+
+# Default ACL для наследования новыми объектами:
+setfacl -d -m g:proj_editors:rwx /srv/project
+setfacl -d -m g:proj_viewers:r-x /srv/project
+setfacl -d -m u:auditor1:r-x /srv/project
+setfacl -d -m o::--- /srv/project
+
+su editor1 -c "mkdir /srv/project/sub1 && echo 'new data' > /srv/project/sub1/file1.txt"
+getfacl /srv/project
+getfacl /srv/project/sub1/file1.txt
+
+# Демонстрация влияния маски ACL:
+setfacl -m m::r-- /srv/project/sub1/file1.txt
+getfacl /srv/project/sub1/file1.txt
+su editor1 -c "echo 'test' >> /srv/project/sub1/file1.txt"
+setfacl -m m::rw- /srv/project/sub1/file1.txt
+
+ls -ld /srv/project
+su auditor1 -c "cat /srv/project/sub1/file1.txt"
+su auditor1 -c "touch /srv/project/sub1/fail.txt"
+EOF
+        echo "Защита: Default ACL (-d) задаёт наследуемые права для новых файлов/каталогов. Маска (mask) ограничивает максимальные эффективные права (#effective)."
+      fi
+      ;;
+
+    7|07)
+      echo "--- ЗАДАНИЕ 07: Политика NAP (nftables) и IPsec-туннель strongSwan ---"
+      echo "Узлы: Server (.10), Admin-client (.20), Restricted-client (.30)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР 192.168.10.10]
+apt update && apt install -y nginx openssh-server nftables strongswan strongswan-swanctl tcpdump
+echo "NAP + IPsec Server" > /var/www/html/index.html
+systemctl enable --now nginx ssh nftables
+
+cat << 'CFG' > /etc/nftables.conf
+#!/usr/sbin/nft -f
+flush ruleset
+table inet filter {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif "lo" accept
+    ct state established,related accept
+    ip protocol icmp accept
+    ip saddr 192.168.10.20 tcp dport { 22, 80 } accept
+    ip saddr 192.168.10.30 tcp dport 80 accept
+    log prefix "NAP-DROP: " flags all counter drop
+  }
+  chain forward { type filter hook forward priority 0; policy drop; }
+  chain output { type filter hook output priority 0; policy accept; }
+}
+CFG
+nft -f /etc/nftables.conf
+nft list ruleset
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР 192.168.10.10] Конфиг strongSwan
+cat << 'CFG' > /etc/swanctl/conf.d/ssh-ipsec.conf
+connections {
+  admin-ssh {
+    local_addrs = 192.168.10.10
+    remote_addrs = 192.168.10.20
+    local { auth = psk; id = srv.lab }
+    remote { auth = psk; id = admin.lab }
+    children {
+      ssh-only {
+        mode = transport
+        local_ts = 192.168.10.10/32[tcp/22]
+        remote_ts = 192.168.10.20/32[tcp]
+        esp_proposals = aes256-sha256-modp2048
+      }
+    }
+  }
+}
+secrets {
+  ike-admin {
+    id-1 = srv.lab
+    id-2 = admin.lab
+    secret = "SuperSecretLabKey2026!"
+  }
+}
+CFG
+
+# [АДМИН-КЛИЕНТ 192.168.10.20] Установка и зеркальный конфиг
+apt update && apt install -y strongswan strongswan-swanctl
+cat << 'CFG' > /etc/swanctl/conf.d/ssh-ipsec.conf
+connections {
+  admin-ssh {
+    local_addrs = 192.168.10.20
+    remote_addrs = 192.168.10.10
+    local { auth = psk; id = admin.lab }
+    remote { auth = psk; id = srv.lab }
+    children {
+      ssh-only {
+        mode = transport
+        local_ts = 192.168.10.20/32[tcp]
+        remote_ts = 192.168.10.10/32[tcp/22]
+        esp_proposals = aes256-sha256-modp2048
+      }
+    }
+  }
+}
+secrets {
+  ike-admin {
+    id-1 = srv.lab
+    id-2 = admin.lab
+    secret = "SuperSecretLabKey2026!"
+  }
+}
+CFG
+
+# [ОБА УЗЛА] Запуск и инициализация (инициация на клиенте)
+systemctl enable --now strongswan
+swanctl --load-all
+# На клиенте: swanctl --initiate --child ssh-only
+
+# [СЕРВЕР] Разрешить SSH только внутри IPsec
+cat << 'CFG' > /etc/nftables.conf
+#!/usr/sbin/nft -f
+flush ruleset
+table inet filter {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif "lo" accept
+    ct state established,related accept
+    ip protocol icmp accept
+    ip saddr 192.168.10.20 udp dport { 500, 4500 } accept
+    ip saddr 192.168.10.20 ip protocol esp accept
+    ip saddr 192.168.10.20 meta ipsec exists tcp dport 22 accept
+    ip saddr { 192.168.10.20, 192.168.10.30 } tcp dport 80 accept
+    log prefix "NAP-DROP: " flags all counter drop
+  }
+  chain forward { type filter hook forward priority 0; policy drop; }
+  chain output { type filter hook output priority 0; policy accept; }
+}
+CFG
+nft -f /etc/nftables.conf
+
+# Проверка:
+swanctl --list-sas
+ip xfrm state && ip xfrm policy
+tcpdump -i ens3 -n esp or port 500 -c 10
+journalctl -k | grep "NAP-DROP" | tail -n 15
+EOF
+        echo "Защита: Правило meta ipsec exists пропускает SSH только в зашифрованном IPsec-туннеле (ESP proto 50)."
+      fi
+      ;;
+
+    8|08)
+      echo "--- ЗАДАНИЕ 08: Отдельное файловое хранилище и дисковые квоты (ext4) ---"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+apt update && apt install -y quota
+useradd -m -s /bin/bash qtest
+groupadd project_grp && usermod -aG project_grp qtest
+
+dd if=/dev/zero of=/var/project_disk.img bs=1M count=200
+mkfs.ext4 /var/project_disk.img
+mkdir -p /mnt/project_store
+
+echo "/var/project_disk.img /mnt/project_store ext4 loop,defaults,usrquota,grpquota 0 0" >> /etc/fstab
+systemctl daemon-reload
+mount -a
+mount | grep project_store
+
+chown qtest:project_grp /mnt/project_store
+chmod 775 /mnt/project_store
+su qtest -c "echo 'Тестовые данные' > /mnt/project_store/init.txt"
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+quotacheck -cugm /mnt/project_store
+quotaon -v /mnt/project_store
+
+# Soft = 20 МБ (20480 КБ), Hard = 30 МБ (30720 КБ)
+setquota -u qtest 20480 30720 0 0 /mnt/project_store
+setquota -t 604800 604800 /mnt/project_store
+
+# Тест заполнения:
+su qtest -c "dd if=/dev/zero of=/mnt/project_store/file1.bin bs=1M count=15"
+su qtest -c "dd if=/dev/zero of=/mnt/project_store/file2.bin bs=1M count=10"
+su qtest -c "dd if=/dev/zero of=/mnt/project_store/file3.bin bs=1M count=10"
+
+repquota -uvs /mnt/project_store
+quota -us qtest
+EOF
+        echo "Защита: Soft-лимит можно превысить на время grace period (с предупреждением), hard-лимит блокирует запись сразу ошибкой Disk quota exceeded."
+      fi
+      ;;
+
+    9|09)
+      echo "--- ЗАДАНИЕ 09: DNS-сервер BIND9 (прямая зона lab.test, PTR, CNAME) ---"
+      echo "Узлы: DNS-server (192.168.10.10), Client (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР 192.168.10.10]
+apt update && apt install -y bind9 bind9-utils dnsutils
+
+cat << 'CFG' > /etc/bind/named.conf.options
+options {
+    directory "/var/cache/bind";
+    listen-on { 127.0.0.1; 192.168.10.10; };
+    allow-query { localhost; 192.168.10.0/24; };
+    recursion yes;
+    dnssec-validation auto;
+};
+CFG
+
+cat << 'CFG' > /etc/bind/named.conf.local
+zone "lab.test" {
+    type master;
+    file "/etc/bind/db.lab.test";
+};
+zone "10.168.192.in-addr.arpa" {
+    type master;
+    file "/etc/bind/db.192.168.10";
+};
+CFG
+
+cat << 'CFG' > /etc/bind/db.lab.test
+$TTL    604800
+@       IN      SOA     ns1.lab.test. admin.lab.test. (
+                        2026112501 ; Serial
+                        604800     ; Refresh
+                        86400      ; Retry
+                        2419200    ; Expire
+                        604800 )   ; Negative Cache TTL
+@       IN      NS      ns1.lab.test.
+ns1     IN      A       192.168.10.10
+web     IN      A       192.168.10.11
+files   IN      A       192.168.10.12
+www     IN      CNAME   web.lab.test.
+CFG
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] Обратная зона PTR
+cat << 'CFG' > /etc/bind/db.192.168.10
+$TTL    604800
+@       IN      SOA     ns1.lab.test. admin.lab.test. (
+                        2026112501 ; Serial
+                        604800     ; Refresh
+                        86400      ; Retry
+                        2419200    ; Expire
+                        604800 )
+@       IN      NS      ns1.lab.test.
+10      IN      PTR     ns1.lab.test.
+11      IN      PTR     web.lab.test.
+12      IN      PTR     files.lab.test.
+CFG
+
+named-checkconf
+named-checkzone lab.test /etc/bind/db.lab.test
+named-checkzone 10.168.192.in-addr.arpa /etc/bind/db.192.168.10
+systemctl enable --now named && systemctl reload named
+
+# [КЛИЕНТ 192.168.10.20]
+apt install -y dnsutils
+nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.ignore-auto-dns yes
+nmcli con up "Wired connection 1"
+dig @192.168.10.10 web.lab.test A +short
+dig @192.168.10.10 files.lab.test A +short
+dig @192.168.10.10 www.lab.test
+dig @192.168.10.10 -x 192.168.10.11 +short
+nslookup 192.168.10.12 192.168.10.10
+EOF
+        echo "Защита: Точка в конце FQDN (web.lab.test.) обязательна, иначе BIND добавит суффикс зоны. Ошибка синтаксиса вызывает SERVFAIL."
+      fi
+      ;;
+
+    10)
+      echo "--- ЗАДАНИЕ 10: Веб-служба, обновление через Ansible, журнал APT и откат ---"
+      echo "Узлы: Control (192.168.10.10), Web-server (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [WEB-SERVER 192.168.10.20]
+apt update && apt install -y nginx openssh-server
+echo "<h1>Лабораторная работа — Веб-сервер</h1>" > /var/www/html/index.html
+systemctl enable --now nginx
+dpkg -l nginx | awk '/^ii/ {print $2, $3}' > ~/nginx_version_before.txt
+cat ~/nginx_version_before.txt
+
+# [CONTROL 192.168.10.10]
+curl -s http://192.168.10.20
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+ssh-copy-id root@192.168.10.20
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [CONTROL 192.168.10.10]
+apt update && apt install -y ansible
+mkdir -p ~/ansible-upd && cd ~/ansible-upd
+
+cat << 'CFG' > inventory.ini
+[webservers]
+web1 ansible_host=192.168.10.20 ansible_user=root
+CFG
+ansible -i inventory.ini webservers -m ping
+
+cat << 'CFG' > update_web.yml
+---
+- name: Update packages and verify web service
+  hosts: webservers
+  become: true
+  tasks:
+    - name: Update apt cache and upgrade packages
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: safe
+
+    - name: Ensure nginx is running
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+    - name: Verify HTTP response
+      ansible.builtin.uri:
+        url: http://127.0.0.1/
+        status_code: 200
+CFG
+
+ansible-playbook -i inventory.ini update_web.yml
+
+# [WEB-SERVER] Проверка журналов APT:
+dpkg -l nginx
+tail -n 30 /var/log/apt/history.log
+tail -n 30 /var/log/dpkg.log
+EOF
+        echo "Защита: Откат: 1) найти старую версию в /var/log/apt/history.log; 2) apt-cache policy <пакет>; 3) apt install <пакет>=<версия> --allow-downgrades; 4) рестарт и проверка HTTP 200."
+      fi
+      ;;
+
+    11)
+      echo "--- ЗАДАНИЕ 11: Туннели GRE и IP-in-IP (MTU, overhead, tcpdump) ---"
+      echo "Узлы: Node1 (172.16.0.1), Node2 (172.16.0.2)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [ОБА УЗЛА]
+apt update && apt install -y iproute2 tcpdump
+modprobe ip_gre
+modprobe ipip
+
+# [NODE 1] GRE
+ip tunnel add gre1 mode gre local 172.16.0.1 remote 172.16.0.2 ttl 64
+ip addr add 10.10.10.1/30 dev gre1
+ip link set gre1 up
+
+# [NODE 2] GRE
+ip tunnel add gre1 mode gre local 172.16.0.2 remote 172.16.0.1 ttl 64
+ip addr add 10.10.10.2/30 dev gre1
+ip link set gre1 up
+
+# Проверка:
+ip -d link show gre1 && ip addr show gre1
+ping -c 4 10.10.10.2
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [NODE 1] IP-in-IP
+ip tunnel add ipip1 mode ipip local 172.16.0.1 remote 172.16.0.2 ttl 64
+ip addr add 10.20.20.1/30 dev ipip1
+ip link set ipip1 up
+
+# [NODE 2] IP-in-IP
+ip tunnel add ipip1 mode ipip local 172.16.0.2 remote 172.16.0.1 ttl 64
+ip addr add 10.20.20.2/30 dev ipip1
+ip link set ipip1 up
+
+# Сравнение MTU и DF-тест:
+ip link show gre1 | grep mtu
+ip link show ipip1 | grep mtu
+ping -M do -s 1448 -c 2 10.10.10.2
+ping -M do -s 1452 -c 2 10.20.20.2
+
+# Захват пакетов:
+tcpdump -i ens3 -n -v 'proto 47 or proto 4' -c 10
+EOF
+        echo "Защита: IP-in-IP имеет overhead 20 байт (MTU 1480), но носит только IPv4 unicast. GRE — 24 байта (MTU 1476), но поддерживает multicast (OSPF) и IPv6."
+      fi
+      ;;
+
+    12)
+      echo "--- ЗАДАНИЕ 12: SSH по ключам и защита от перебора через Fail2ban ---"
+      echo "Узлы: Server (192.168.10.10), Client (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР 192.168.10.10]
+apt update && apt install -y openssh-server fail2ban
+useradd -m -s /bin/bash user1
+useradd -m -s /bin/bash testfail
+echo "user1:Pass123!" | chpasswd
+echo "testfail:Secret999!" | chpasswd
+systemctl enable --now ssh
+
+# [КЛИЕНТ 192.168.10.20]
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+ssh-copy-id user1@192.168.10.10
+ssh user1@192.168.10.10 "whoami"
+ssh -o PubkeyAuthentication=no testfail@192.168.10.10
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] Настройка Fail2ban с backend = systemd
+cat << 'CFG' > /etc/fail2ban/jail.local
+[DEFAULT]
+bantime = 5m
+findtime = 10m
+maxretry = 3
+backend = systemd
+banaction = nftables-multiport
+
+[sshd]
+enabled = true
+port = ssh
+filter = sshd
+CFG
+
+systemctl enable --now fail2ban
+systemctl restart fail2ban
+fail2ban-client status sshd
+
+# [КЛИЕНТ] 4 неудачных попытки:
+for i in 1 2 3 4; do
+  ssh -o PubkeyAuthentication=no -o ConnectTimeout=3 testfail@192.168.10.10 || true
+done
+
+# [СЕРВЕР] Проверка бана и разблокировка:
+fail2ban-client status sshd
+nft list table inet f2b-table
+tail -n 30 /var/log/fail2ban.log
+# Разбан: fail2ban-client set sshd unbanip 192.168.10.20
+EOF
+        echo "Защита: В Debian 13 события SSH пишутся в systemd-journald, поэтому в jail.local необходим backend = systemd; бан применяется в nftables."
+      fi
+      ;;
+
+    13)
+      echo "--- ЗАДАНИЕ 13: FreeRADIUS (аутентификация, Reject и два клиента) ---"
+      echo "Узлы: Server (.10), Client1 (.20), Client2 (.30)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР 192.168.10.10]
+apt update && apt install -y freeradius freeradius-utils
+
+cat << 'CFG' >> /etc/freeradius/3.0/clients.conf
+client lab-client1 {
+    ipaddr = 192.168.10.20
+    secret = SecretClient1
+    shortname = client1
+}
+client lab-client2 {
+    ipaddr = 192.168.10.30
+    secret = SecretClient2
+    shortname = client2
+}
+CFG
+
+sed -i '1i student1 Cleartext-Password := "RadPass123"\n\tReply-Message := "Welcome!"\n' /etc/freeradius/3.0/mods-config/files/authorize
+systemctl enable --now freeradius && systemctl restart freeradius
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] Разделение по Client-Shortname и явный DEFAULT Reject
+cat << 'CFG' > /tmp/rad_rules
+student1 Cleartext-Password := "RadPass123", Client-Shortname == "client1"
+    Reply-Message := "Access granted via client1"
+
+operator2 Cleartext-Password := "OpPass456", Client-Shortname == "client2"
+    Reply-Message := "Operator access via client2 only"
+
+DEFAULT Auth-Type := Reject
+    Reply-Message := "Unknown user or forbidden NAS client"
+
+CFG
+cat /etc/freeradius/3.0/mods-config/files/authorize >> /tmp/rad_rules
+mv /tmp/rad_rules /etc/freeradius/3.0/mods-config/files/authorize
+chown freerad:freerad /etc/freeradius/3.0/mods-config/files/authorize
+
+freeradius -XC | tail -n 15
+sed -i 's/auth = no/auth = yes/' /etc/freeradius/3.0/radiusd.conf
+systemctl restart freeradius
+
+# [КЛИЕНТ 1 .20]
+apt update && apt install -y freeradius-utils
+radtest student1 RadPass123 192.168.10.10 0 SecretClient1
+radtest unknown_user wrongpass 192.168.10.10 0 SecretClient1
+radtest operator2 OpPass456 192.168.10.10 0 SecretClient1
+
+# [КЛИЕНТ 2 .30]
+apt update && apt install -y freeradius-utils
+radtest operator2 OpPass456 192.168.10.10 0 SecretClient2
+
+# [СЕРВЕР] Журнал:
+tail -n 30 /var/log/freeradius/radius.log
+EOF
+        echo "Защита: Правило DEFAULT Auth-Type := Reject отклоняет неизвестные учётки, а атрибут Client-Shortname разделяет доступ для разных NAS-клиентов."
+      fi
+      ;;
+
+    14)
+      echo "--- ЗАДАНИЕ 14: MariaDB (связанные таблицы, мин. права и удалённый доступ) ---"
+      echo "Узлы: DB-server (192.168.10.10), App-client (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [DB-SERVER 192.168.10.10]
+apt update && apt install -y mariadb-server
+systemctl enable --now mariadb
+
+mariadb << 'SQL'
+CREATE DATABASE lab_accounting CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE lab_accounting;
+
+CREATE TABLE departments (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL
+);
+
+CREATE TABLE employees (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  full_name VARCHAR(120) NOT NULL,
+  dept_id INT NOT NULL,
+  role VARCHAR(60),
+  FOREIGN KEY (dept_id) REFERENCES departments(id)
+);
+
+INSERT INTO departments (name) VALUES ('Сетевое администрирование'), ('Информационная безопасность');
+INSERT INTO employees (full_name, dept_id, role) VALUES
+  ('Студент И.И.', 1, 'Системный администратор'),
+  ('Иванов А.А.', 2, 'Инженер ИБ');
+
+SELECT e.id, e.full_name, d.name AS department, e.role
+FROM employees e JOIN departments d ON e.dept_id = d.id;
+SQL
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [DB-SERVER] Сетевой доступ и пользователь с минимальными правами
+sed -i 's/^bind-address.*/bind-address = 192.168.10.10/' /etc/mysql/mariadb.conf.d/50-server.cnf
+systemctl restart mariadb
+ss -tlnp | grep 3306
+
+mariadb << 'SQL'
+CREATE USER 'appuser'@'192.168.10.20' IDENTIFIED BY 'AppPass123!';
+GRANT SELECT, INSERT, UPDATE ON lab_accounting.* TO 'appuser'@'192.168.10.20';
+FLUSH PRIVILEGES;
+SHOW GRANTS FOR 'appuser'@'192.168.10.20';
+SQL
+
+# [APP-CLIENT 192.168.10.20]
+apt update && apt install -y mariadb-client
+mariadb -h 192.168.10.10 -u appuser -pAppPass123! lab_accounting -e "SELECT * FROM employees; INSERT INTO employees (full_name, dept_id, role) VALUES ('Петров П.П.', 1, 'Стажёр'); UPDATE employees SET role='Ведущий админ' WHERE id=1;"
+mariadb -h 192.168.10.10 -u appuser -pAppPass123! lab_accounting -e "DROP TABLE employees;"
+mariadb -h 192.168.10.10 -u appuser -pAppPass123! -e "CREATE USER 'hack'@'%' IDENTIFIED BY '123';"
+EOF
+        echo "Защита: Принцип наименьших привилегий: привязка учётной записи к IP клиента ('appuser'@'192.168.10.20') и выдача только SELECT, INSERT, UPDATE без DDL."
+      fi
+      ;;
+
+    15)
+      echo "--- ЗАДАНИЕ 15: Аварийное восстановление с 2-го узла и оценка RPO/RTO ---"
+      echo "Узлы: App-server (.10), Backup-server (.20), Client (.30)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [APP-SERVER 192.168.10.10]
+apt update && apt install -y nginx php-fpm php-mysql mariadb-server rsync
+systemctl enable --now mariadb nginx
+
+mariadb << 'SQL'
+CREATE DATABASE notesdb;
+CREATE USER 'notes'@'localhost' IDENTIFIED BY 'Notes123!';
+GRANT ALL ON notesdb.* TO 'notes'@'localhost';
+USE notesdb;
+CREATE TABLE records (id INT AUTO_INCREMENT PRIMARY KEY, author VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+INSERT INTO records (author) VALUES ('Студент И.И. 9САД-2.24');
+SQL
+
+mkdir -p /var/www/notes
+cat << 'PHP' > /var/www/notes/index.php
+<?php
+$pdo = new PDO('mysql:host=localhost;dbname=notesdb;charset=utf8mb4', 'notes', 'Notes123!');
+echo "<h1>Учётные записи</h1><ul>";
+foreach ($pdo->query('SELECT id, author, created_at FROM records') as $r) {
+  echo "<li>{$r['id']}: {$r['author']} ({$r['created_at']})</li>";
+}
+echo "</ul>";
+PHP
+
+SOCK=$(ls /run/php/php*-fpm.sock | head -n1)
+cat << CFG > /etc/nginx/sites-available/notes
+server {
+    listen 80 default_server;
+    root /var/www/notes;
+    index index.php;
+    location ~ \.php$ {
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:$SOCK;
+    }
+}
+CFG
+rm -f /etc/nginx/sites-enabled/default
+ln -sf /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes
+nginx -t && systemctl reload nginx
+
+# Резервное копирование на BACKUP-SERVER (192.168.10.20):
+mkdir -p /tmp/bkp
+mysqldump --single-transaction --databases notesdb > /tmp/bkp/notesdb.sql
+tar -czpf /tmp/bkp/app_files.tar.gz /var/www/notes /etc/nginx/sites-available/notes
+ssh root@192.168.10.20 "mkdir -p /srv/backups/app1"
+rsync -avz /tmp/bkp/ root@192.168.10.20:/srv/backups/app1/
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [APP-SERVER] Моделирование аварии:
+rm -rf /var/www/notes /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes /tmp/bkp
+mariadb -e "DROP DATABASE notesdb;"
+systemctl reload nginx
+
+# Восстановление с замером RTO:
+START_TS=$(date +%s)
+mkdir -p /tmp/restore
+rsync -avz root@192.168.10.20:/srv/backups/app1/ /tmp/restore/
+tar -xzpf /tmp/restore/app_files.tar.gz -C /
+ln -sf /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes
+mariadb < /tmp/restore/notesdb.sql
+nginx -t && systemctl reload nginx
+END_TS=$(date +%s)
+echo "Фактическое время восстановления (RTO): $((END_TS - START_TS)) сек."
+
+# Проверка с клиента: curl -s http://192.168.10.10
+EOF
+        echo "Защита: RPO — допустимая потеря данных по времени (зависит от частоты бэкапов); RTO — допустимое время простоя до полного восстановления."
+      fi
+      ;;
+
+    16)
+      echo "--- ЗАДАНИЕ 16: Ansible (inventory, playbook для Nginx и идемпотентность) ---"
+      echo "Узлы: Control (192.168.10.10), Managed (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [MANAGED 192.168.10.20]
+apt update && apt install -y openssh-server python3
+systemctl enable --now ssh
+
+# [CONTROL 192.168.10.10]
+apt update && apt install -y ansible openssh-client
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+ssh-copy-id root@192.168.10.20
+
+mkdir -p ~/ansible-nginx && cd ~/ansible-nginx
+cat << 'CFG' > ansible.cfg
+[defaults]
+inventory = ./inventory.ini
+host_key_checking = False
+CFG
+
+cat << 'CFG' > inventory.ini
+[web]
+node1 ansible_host=192.168.10.20 ansible_user=root
+CFG
+
+ansible web -m ping
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [CONTROL] Шаблон и playbook
+cat << 'CFG' > index.html.j2
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Ansible Lab</title></head>
+<body>
+<h1>Ansible Web Node</h1>
+<p>Хост: {{ inventory_hostname }} ({{ ansible_default_ipv4.address }})</p>
+</body></html>
+CFG
+
+cat << 'CFG' > deploy_nginx.yml
+---
+- name: Deploy Nginx with custom page
+  hosts: web
+  become: true
+  tasks:
+    - name: Install nginx package
+      ansible.builtin.package:
+        name: nginx
+        state: present
+
+    - name: Deploy custom index page
+      ansible.builtin.template:
+        src: index.html.j2
+        dest: /var/www/html/index.html
+        owner: www-data
+        group: www-data
+        mode: '0644'
+      notify: Reload nginx
+
+    - name: Ensure nginx is started and enabled
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Reload nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+CFG
+
+ansible-playbook deploy_nginx.yml
+ansible-playbook deploy_nginx.yml
+curl -s http://192.168.10.20
+EOF
+        echo "Защита: Идемпотентность: повторный запуск playbook на уже настроенной системе даёт changed=0 и не перезапускает службу без необходимости."
+      fi
+      ;;
+
+    17)
+      echo "--- ЗАДАНИЕ 17: Пользователи отделов, общая папка, ограниченный sudo и служебная учётка ---"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+apt update && apt install -y sudo
+groupadd it_dept
+groupadd sales_dept
+useradd -m -s /bin/bash -G it_dept user_it1
+useradd -m -s /bin/bash -G sales_dept user_sales1
+echo "user_it1:Pass123!" | chpasswd
+echo "user_sales1:Pass123!" | chpasswd
+
+mkdir -p /srv/it_shared
+chown root:it_dept /srv/it_shared
+chmod 2770 /srv/it_shared
+
+su user_it1 -c "echo 'Отчёт IT' > /srv/it_shared/report.txt && ls -l /srv/it_shared"
+su user_sales1 -c "ls /srv/it_shared"
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+cat << 'CFG' > /etc/sudoers.d/it_dept_nginx
+%it_dept ALL=(root) NOPASSWD: /usr/bin/systemctl status nginx, /usr/bin/systemctl restart nginx
+CFG
+chmod 440 /etc/sudoers.d/it_dept_nginx
+visudo -cf /etc/sudoers.d/it_dept_nginx
+
+useradd --system --no-create-home --shell /usr/sbin/nologin svc_backup
+getent passwd svc_backup
+
+su user_it1 -c "sudo -l"
+su user_it1 -c "sudo /usr/bin/systemctl status nginx --no-pager"
+su user_it1 -c "sudo /usr/bin/cat /etc/shadow"
+su svc_backup -c "whoami"
+journalctl _COMM=sudo -n 25 --no-pager
+EOF
+        echo "Защита: Правила sudo выносятся в /etc/sudoers.d/ с правами 0440 и проверяются visudo -cf. Служебные учётки создаются с /usr/sbin/nologin."
+      fi
+      ;;
+
+    18)
+      echo "--- ЗАДАНИЕ 18: Контроллер домена Samba AD (edu.test), группа, шара и клиент ---"
+      echo "Узлы: DC (192.168.10.10, dc1.edu.test), Client (192.168.10.20, cli1.edu.test)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [DC 192.168.10.10]
+hostnamectl set-hostname dc1.edu.test
+cat << 'CFG' > /etc/hosts
+127.0.0.1 localhost
+192.168.10.10 dc1.edu.test dc1
+CFG
+
+DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba krb5-user winbind smbclient dnsutils acl
+systemctl stop smbd nmbd winbind || true
+systemctl disable smbd nmbd winbind || true
+rm -f /etc/samba/smb.conf
+
+samba-tool domain provision --use-rfc2307 --realm=EDU.TEST --domain=EDU --server-role=dc --dns-backend=SAMBA_INTERNAL --adminpass='AdminPass123!'
+cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
+systemctl unmask samba-ad-dc && systemctl enable --now samba-ad-dc
+
+nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search edu.test ipv4.ignore-auto-dns yes
+nmcli con up "Wired connection 1"
+
+samba-tool user create student1 'StudPass123!'
+host -t SRV _ldap._tcp.edu.test 192.168.10.10
+host -t SRV _kerberos._udp.edu.test 192.168.10.10
+echo 'AdminPass123!' | kinit administrator@EDU.TEST && klist
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [DC] Группа и общая папка
+samba-tool group add edu_share_grp
+samba-tool group addmembers edu_share_grp student1
+samba-tool user create guest2 'GuestPass123!'
+mkdir -p /srv/edu_share && chmod 2770 /srv/edu_share
+
+cat << 'CFG' >> /etc/samba/smb.conf
+
+[edu_share]
+    path = /srv/edu_share
+    read only = no
+    valid users = @"EDU\edu_share_grp"
+CFG
+systemctl restart samba-ad-dc
+
+# [КЛИЕНТ 192.168.10.20]
+hostnamectl set-hostname cli1.edu.test
+nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search edu.test ipv4.ignore-auto-dns yes
+nmcli con up "Wired connection 1"
+DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
+echo "server 192.168.10.10 iburst" >> /etc/chrony/chrony.conf
+systemctl restart chrony
+
+realm discover edu.test
+echo 'AdminPass123!' | realm join --user=Administrator edu.test
+pam-auth-update --enable mkhomedir
+
+# Проверка:
+id student1@edu.test
+smbclient //dc1.edu.test/edu_share -U 'EDU\student1%StudPass123!' -c "ls"
+smbclient //dc1.edu.test/edu_share -U 'EDU\guest2%GuestPass123!' -c "ls"
+EOF
+        echo "Защита: Samba AD опирается на DNS (SRV-записи _ldap/_kerberos), Kerberos (синхронизация времени < 5 мин) и LDAP."
+      fi
+      ;;
+
+    19)
+      echo "--- ЗАДАНИЕ 19: Мониторинг (Prometheus + Grafana), 2-й узел, алерт и нагрузка ---"
+      echo "Узлы: Mon-server (192.168.10.10), Target-node2 (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [MON-SERVER 192.168.10.10]
+apt update && apt install -y prometheus prometheus-node-exporter stress-ng curl gnupg
+systemctl enable --now prometheus prometheus-node-exporter
+
+mkdir -p /etc/apt/keyrings
+curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor -o /etc/apt/keyrings/grafana.gpg
+echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list
+apt update && apt install -y grafana
+systemctl enable --now grafana-server
+
+# [TARGET-NODE2 192.168.10.20]
+apt update && apt install -y prometheus-node-exporter stress-ng
+systemctl enable --now prometheus-node-exporter
+curl -s http://localhost:9100/metrics | head -n 10
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [MON-SERVER] Правило алерта и конфиг Prometheus
+cat << 'CFG' > /etc/prometheus/alerts.yml
+groups:
+  - name: host_alerts
+    rules:
+      - alert: HighCpuLoad
+        expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100) > 80
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Высокая загрузка CPU на {{ $labels.instance }}"
+CFG
+
+cat << 'CFG' > /etc/prometheus/prometheus.yml
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: 'debian_nodes'
+    static_configs:
+      - targets: ['127.0.0.1:9100', '192.168.10.20:9100']
+CFG
+
+promtool check config /etc/prometheus/prometheus.yml
+promtool check rules /etc/prometheus/alerts.yml
+systemctl restart prometheus
+
+# [TARGET-NODE2] Нагрузка CPU 90 сек:
+stress-ng --cpu $(nproc) --timeout 90s --metrics-brief
+
+# [MON-SERVER] Проверка целей и алертов:
+curl -s http://localhost:9090/api/v1/targets | grep -E "192.168.10.20|health"
+curl -s http://localhost:9090/api/v1/alerts
+EOF
+        echo "Защита: Выдержка for: 1m отсекает кратковременные пики; если превышение держится дольше окна for (PENDING -> FIRING), это устойчивая проблема."
+      fi
+      ;;
+
+    20)
+      echo "--- ЗАДАНИЕ 20: Сервер печати CUPS, виртуальный PDF-принтер и права ---"
+      echo "Узлы: Print-server (192.168.10.10), Client (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [PRINT-SERVER 192.168.10.10]
+apt update && apt install -y cups cups-client printer-driver-cups-pdf
+systemctl enable --now cups
+cupsctl --remote-any --share-printers
+sed -i 's/^Listen localhost:631/Port 631/' /etc/cups/cupsd.conf
+systemctl restart cups
+
+lpadmin -p PDF_Lab -E -v cups-pdf:/ -m lsb/usr/cups-pdf/CUPS-PDF_opt.ppd -o printer-is-shared=true
+lpstat -p -d
+
+# [КЛИЕНТ 192.168.10.20]
+apt update && apt install -y cups-client
+echo "Тестовый документ на печать" > ~/doc_test.txt
+lp -h 192.168.10.10:631 -d PDF_Lab ~/doc_test.txt
+lpstat -h 192.168.10.10:631 -o
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [PRINT-SERVER] Группы печати и права оператора
+groupadd print_users
+groupadd print_ops
+useradd -m -s /bin/bash -G print_users puser1
+useradd -m -s /bin/bash -G print_ops poper1
+useradd -m -s /bin/bash pdenied1
+
+lpadmin -p PDF_Lab -u allow:@print_users,@print_ops
+sed -i 's/^SystemGroup.*/SystemGroup lpadmin print_ops/' /etc/cups/cups-files.conf
+systemctl restart cups
+
+su puser1 -c "echo 'От puser1' | lp -d PDF_Lab"
+su puser1 -c "cupsdisable PDF_Lab"
+su pdenied1 -c "echo 'От pdenied1' | lp -d PDF_Lab"
+su poper1 -c "cupsdisable PDF_Lab && lpstat -p PDF_Lab && cupsenable PDF_Lab"
+
+lpstat -p PDF_Lab -l
+lpstat -W completed -o
+tail -n 30 /var/log/cups/access_log
+tail -n 30 /var/log/cups/error_log
+EOF
+        echo "Защита: lpadmin -u allow ограничивает отправку заданий на печать, а SystemGroup в cups-files.conf делегирует права оператора очереди."
+      fi
+      ;;
+
+    21)
+      echo "--- ЗАДАНИЕ 21: OpenLDAP (dc=college,dc=test) и репликация syncrepl ---"
+      echo "Узлы: Master (192.168.10.10), Replica (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [MASTER 192.168.10.10]
+apt update && DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
+# Интерактивно настроить домен college.test и пароль AdminPass123!:
+dpkg-reconfigure slapd
+
+cat << 'LDIF' > /tmp/base.ldif
+dn: ou=students,dc=college,dc=test
+objectClass: organizationalUnit
+ou: students
+
+dn: ou=staff,dc=college,dc=test
+objectClass: organizationalUnit
+ou: staff
+
+dn: uid=student1,ou=students,dc=college,dc=test
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: Ivan Ivanov
+sn: Ivanov
+uid: student1
+uidNumber: 2001
+gidNumber: 2001
+homeDirectory: /home/student1
+userPassword: {SSHA}dummy
+
+dn: uid=teacher1,ou=staff,dc=college,dc=test
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: Petr Petrov
+sn: Petrov
+uid: teacher1
+uidNumber: 2002
+gidNumber: 2002
+homeDirectory: /home/teacher1
+
+dn: cn=group9sad,ou=students,dc=college,dc=test
+objectClass: groupOfNames
+cn: group9sad
+member: uid=student1,ou=students,dc=college,dc=test
+LDIF
+
+ldapadd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -f /tmp/base.ldif
+ldappasswd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -s 'Stud123!' "uid=student1,ou=students,dc=college,dc=test"
+
+# [REPLICA 192.168.10.20]
+apt update && DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
+ldapsearch -x -H ldap://192.168.10.10 -b "dc=college,dc=test" "(objectClass=*)" dn cn
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [MASTER] Включение syncprov
+cat << 'LDIF' > /tmp/provider.ldif
+dn: cn=module{0},cn=config
+changetype: modify
+add: olcModuleLoad
+olcModuleLoad: syncprov
+
+dn: olcOverlay=syncprov,olcDatabase={1}mdb,cn=config
+changetype: add
+objectClass: olcOverlayConfig
+objectClass: olcSyncProvConfig
+olcOverlay: syncprov
+olcSpCheckpoint: 100 10
+olcSpSessionlog: 100
+LDIF
+ldapmodify -Y EXTERNAL -H ldapi:/// -f /tmp/provider.ldif
+
+# [REPLICA] Настроить домен college.test и включить syncrepl
+dpkg-reconfigure slapd
+cat << 'LDIF' > /tmp/consumer.ldif
+dn: olcDatabase={1}mdb,cn=config
+changetype: modify
+add: olcSyncrepl
+olcSyncrepl: rid=001 provider=ldap://192.168.10.10 type=refreshAndPersist retry="5 5 300 +" searchbase="dc=college,dc=test" bindmethod=simple binddn="cn=admin,dc=college,dc=test" credentials=AdminPass123!
+-
+add: olcUpdateRef
+olcUpdateRef: ldap://192.168.10.10
+LDIF
+ldapmodify -Y EXTERNAL -H ldapi:/// -f /tmp/consumer.ldif
+
+# [MASTER] Добавление новой записи
+cat << 'LDIF' > /tmp/delta.ldif
+dn: uid=student2,ou=students,dc=college,dc=test
+objectClass: inetOrgPerson
+cn: Alexey Smirnov
+sn: Smirnov
+uid: student2
+LDIF
+ldapadd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -f /tmp/delta.ldif
+
+# [REPLICA] Проверка синхронизации и режима read-only:
+ldapsearch -x -H ldap://127.0.0.1 -b "dc=college,dc=test" "(uid=student2)"
+ldapdelete -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' "uid=student2,ou=students,dc=college,dc=test"
+journalctl -u slapd -n 30 --no-pager | grep -iE "sync|rid"
+EOF
+        echo "Защита: refreshAndPersist поддерживает постоянное соединение consumer с provider, а olcUpdateRef переводит реплику в режим read-only."
+      fi
+      ;;
+
+    22)
+      echo "--- ЗАДАНИЕ 22: Обратный прокси Nginx (HTTP -> HTTPS с TLS и SAN) ---"
+      echo "Узлы: Backend (.10:8080), Proxy-Nginx (.20, app.lab.local), Client (.30)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [BACKEND 192.168.10.10]
+mkdir -p /srv/backend
+echo "<h1>Backend App</h1>" > /srv/backend/index.html
+cat << 'CFG' > /etc/systemd/system/backend-http.service
+[Unit]
+Description=Simple Python Backend on 8080
+[Service]
+WorkingDirectory=/srv/backend
+ExecStart=/usr/bin/python3 -m http.server 8080
+Restart=always
+[Install]
+WantedBy=multi-user.target
+CFG
+systemctl daemon-reload && systemctl enable --now backend-http.service
+
+# [PROXY 192.168.10.20]
+apt update && apt install -y nginx openssl
+cat << 'CFG' > /etc/nginx/sites-available/app-proxy
+server {
+    listen 80;
+    server_name app.lab.local;
+    location / {
+        proxy_pass http://192.168.10.10:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+CFG
+rm -f /etc/nginx/sites-enabled/default
+ln -sf /etc/nginx/sites-available/app-proxy /etc/nginx/sites-enabled/app-proxy
+nginx -t && systemctl reload nginx
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [PROXY 192.168.10.20] TLS с SAN и редирект 80 -> 443
+mkdir -p /etc/nginx/ssl
+openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout /etc/nginx/ssl/app.key -out /etc/nginx/ssl/app.crt \
+  -subj "/CN=app.lab.local" \
+  -addext "subjectAltName=DNS:app.lab.local,IP:192.168.10.20"
+
+cat << 'CFG' > /etc/nginx/sites-available/app-proxy
+server {
+    listen 80;
+    server_name app.lab.local;
+    return 301 https://$host$request_uri;
+}
+server {
+    listen 443 ssl;
+    server_name app.lab.local;
+    ssl_certificate /etc/nginx/ssl/app.crt;
+    ssl_certificate_key /etc/nginx/ssl/app.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log /var/log/nginx/app_access.log;
+    error_log /var/log/nginx/app_error.log;
+    location / {
+        proxy_pass http://192.168.10.10:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
+CFG
+nginx -t && systemctl reload nginx
+
+# [КЛИЕНТ 192.168.10.30]
+echo "192.168.10.20 app.lab.local" >> /etc/hosts
+scp root@192.168.10.20:/etc/nginx/ssl/app.crt /usr/local/share/ca-certificates/app-lab.crt
+update-ca-certificates
+curl -I http://app.lab.local
+curl -sS https://app.lab.local
+EOF
+        echo "Защита: Nginx делает TLS-терминацию. Поле subjectAltName (SAN) обязательно: без него современные клиенты отвергают сертификат."
+      fi
+      ;;
+
+    23)
+      echo "--- ЗАДАНИЕ 23: Полная, инкрементальная и дифференциальная копии ---"
+      echo "Узлы: Server1 (192.168.10.10), Server2 (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [SERVER 1 192.168.10.10]
+mkdir -p /srv/important /tmp/bkp
+echo "Главный отчёт (версия 1)" > /srv/important/report.txt
+dd if=/dev/urandom of=/srv/important/base_blob.bin bs=1M count=5 status=none
+
+tar -czpf /tmp/bkp/full.tar.gz -g /tmp/bkp/full.snar /srv/important
+tar -tzf /tmp/bkp/full.tar.gz > /tmp/bkp/full_manifest.txt
+cp /tmp/bkp/full.snar /tmp/bkp/inc.snar
+cp /tmp/bkp/full.snar /tmp/bkp/diff.snar
+
+ssh root@192.168.10.20 "mkdir -p /srv/backups"
+scp /tmp/bkp/full.tar.gz /tmp/bkp/full_manifest.txt root@192.168.10.20:/srv/backups/
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [SERVER 1] Изменения, inc1, inc2 и diff
+echo "Изменение 1 (понедельник)" >> /srv/important/report.txt
+dd if=/dev/urandom of=/srv/important/day1.bin bs=1M count=2 status=none
+tar -czpf /tmp/bkp/inc1.tar.gz -g /tmp/bkp/inc.snar /srv/important
+
+echo "Изменение 2 (вторник)" >> /srv/important/report.txt
+dd if=/dev/urandom of=/srv/important/day2.bin bs=1M count=1 status=none
+tar -czpf /tmp/bkp/inc2.tar.gz -g /tmp/bkp/inc.snar /srv/important
+
+cp /tmp/bkp/diff.snar /tmp/bkp/diff_run.snar
+tar -czpf /tmp/bkp/diff.tar.gz -g /tmp/bkp/diff_run.snar /srv/important
+scp /tmp/bkp/inc1.tar.gz /tmp/bkp/inc2.tar.gz /tmp/bkp/diff.tar.gz root@192.168.10.20:/srv/backups/
+
+# [SERVER 2] Сравнение и восстановление:
+ls -lh /srv/backups/*.tar.gz
+mkdir -p /tmp/restore_inc /tmp/restore_diff
+tar -xzpGf /srv/backups/full.tar.gz -C /tmp/restore_inc
+tar -xzpGf /srv/backups/inc1.tar.gz -C /tmp/restore_inc
+tar -xzpGf /srv/backups/inc2.tar.gz -C /tmp/restore_inc
+
+tar -xzpGf /srv/backups/full.tar.gz -C /tmp/restore_diff
+tar -xzpGf /srv/backups/diff.tar.gz -C /tmp/restore_diff
+diff -rq /tmp/restore_inc /tmp/restore_diff
+EOF
+        echo "Защита: Инкрементальная копия минимальна по размеру, но требует всю цепочку (Full->Inc1->Inc2). Дифференциальная крупнее, но восстанавливается за 2 шага (Full + Diff)."
+      fi
+      ;;
+
+    24)
+      echo "--- ЗАДАНИЕ 24: Docker (контейнер, сборка образа и save/load) ---"
+      echo "Узлы: Node1 (192.168.10.10), Node2 (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [NODE 1 192.168.10.10]
+apt update && apt install -y docker.io
+systemctl enable --now docker
+
+mkdir -p /opt/myweb
+cat << 'HTML' > /opt/myweb/index.html
+<!DOCTYPE html>
+<html lang="ru"><meta charset="utf-8">
+<body><h1>Docker Lab</h1></body></html>
+HTML
+
+docker run -d --name web-base -p 8080:80 -v /opt/myweb:/usr/share/nginx/html:ro nginx:alpine
+docker ps
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [NODE 1] Сборка образа и экспорт в tar
+cd /opt/myweb
+cat << 'DOCKER' > Dockerfile
+FROM nginx:alpine
+COPY index.html /usr/share/nginx/html/index.html
+EXPOSE 80
+DOCKER
+
+docker build -t lab-web:1.0 .
+docker save -o /tmp/lab-web-1.0.tar lab-web:1.0
+scp /tmp/lab-web-1.0.tar root@192.168.10.20:/tmp/
+
+# [NODE 2 192.168.10.20] Импорт и запуск
+apt update && apt install -y docker.io
+systemctl enable --now docker
+docker load -i /tmp/lab-web-1.0.tar
+docker run -d --name web-imported --restart unless-stopped -p 8081:80 lab-web:1.0
+curl -s http://192.168.10.20:8081
+EOF
+        echo "Защита: docker save выгружает все слои образа и метаданные в tar-архив, а docker load импортирует их на изолированном хосте без реестра."
+      fi
+      ;;
+
+    25)
+      echo "--- ЗАДАНИЕ 25: Межсетевой экран nftables (policy drop, SSH и логирование) ---"
+      echo "Узлы: Server (.10), Admin-client (.20), Regular-client (.30)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР 192.168.10.10]
+apt update && apt install -y nftables nginx openssh-server
+echo "Firewall Test" > /var/www/html/index.html
+systemctl enable --now nginx ssh nftables
+
+cat << 'CFG' > /etc/nftables.conf
+#!/usr/sbin/nft -f
+flush ruleset
+table inet filter {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif "lo" accept
+    ct state established,related accept
+    ct state invalid drop
+    ip protocol icmp accept
+    tcp dport { 22, 80 } accept
+  }
+  chain forward { type filter hook forward priority 0; policy drop; }
+  chain output { type filter hook output priority 0; policy accept; }
+}
+CFG
+nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] Ограничение SSH только для .20 и логирование
+cat << 'CFG' > /etc/nftables.conf
+#!/usr/sbin/nft -f
+flush ruleset
+table inet filter {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif "lo" accept
+    ct state established,related accept
+    ct state invalid drop
+    ip protocol icmp accept
+    ip saddr 192.168.10.20 tcp dport 22 counter accept
+    ip saddr 192.168.10.0/24 tcp dport 80 counter accept
+    limit rate 10/minute log prefix "NFT-INPUT-DROP: " flags all counter drop
+    counter drop
+  }
+  chain forward { type filter hook forward priority 0; policy drop; }
+  chain output { type filter hook output priority 0; policy accept; }
+}
+CFG
+nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
+systemctl restart nftables
+nft -a list ruleset
+journalctl -k | grep "NFT-INPUT-DROP" | tail -n 15
+EOF
+        echo "Защита: Правила проверяются сверху вниз (first-match): сначала stateful (lo, established/related), затем частные разрешения, в конце log + drop."
+      fi
+      ;;
+
+    26)
+      echo "--- ЗАДАНИЕ 26: Мониторинг трафика (tcpdump, iftop/nload) и разбор сбоя ---"
+      echo "Узлы: Server (192.168.10.10), Client (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР 192.168.10.10]
+apt update && apt install -y tcpdump tshark iftop nload nginx dnsutils curl
+systemctl enable --now nginx
+# Наблюдение: iftop -i ens3 -n -P   или   tcpdump -i ens3 -nn 'port 53 or port 80'
+
+# [КЛИЕНТ 192.168.10.20] Генерация трафика:
+for i in {1..5}; do
+  curl -s http://192.168.10.10 > /dev/null
+  dig @192.168.10.10 test.local +time=1 +tries=1 > /dev/null
+done
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] Остановка nginx и запись pcap
+systemctl stop nginx
+tcpdump -i ens3 -nn -w /tmp/incident.pcap 'host 192.168.10.20 and (port 80 or port 53)' -c 20 &
+
+# [КЛИЕНТ] Попытка подключения во время аварии:
+# curl -v --max-time 3 http://192.168.10.10
+
+# [СЕРВЕР] Анализ pcap и журнала:
+tcpdump -r /tmp/incident.pcap -nn 'tcp[tcpflags] & (tcp-syn|tcp-rst) != 0'
+tshark -r /tmp/incident.pcap -Y "tcp.port == 80" -T fields -e frame.time -e ip.src -e ip.dst -e tcp.flags.str
+journalctl -u nginx -n 15 --no-pager
+systemctl start nginx
+EOF
+        echo "Защита: При остановленной службе в захвате виден TCP SYN и мгновенный ответ TCP RST, ACK, что по времени совпадает со строкой остановки в journalctl."
+      fi
+      ;;
+
+    27)
+      echo "--- ЗАДАНИЕ 27: Samba AD (college.test), OU students, SSSD и шара ---"
+      echo "Узлы: DC (192.168.10.10, dc1.college.test), Client (192.168.10.20, cli1.college.test)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [DC 192.168.10.10]
+hostnamectl set-hostname dc1.college.test
+echo "192.168.10.10 dc1.college.test dc1" >> /etc/hosts
+DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba krb5-user winbind smbclient dnsutils acl
+systemctl stop smbd nmbd winbind || true
+systemctl disable smbd nmbd winbind || true
+rm -f /etc/samba/smb.conf
+
+samba-tool domain provision --use-rfc2307 --realm=COLLEGE.TEST --domain=COLLEGE --server-role=dc --dns-backend=SAMBA_INTERNAL --adminpass='AdminPass123!'
+cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
+systemctl unmask samba-ad-dc && systemctl enable --now samba-ad-dc
+
+nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search college.test ipv4.ignore-auto-dns yes
+nmcli con up "Wired connection 1"
+
+samba-tool ou create "OU=students"
+samba-tool group add lab_9sad224 --groupou="OU=students"
+samba-tool user create student1 'StudPass123!' --userou="OU=students" --given-name="Ivan" --surname="Student"
+samba-tool user create outsider1 'OutPass123!' --userou="OU=students"
+samba-tool group addmembers lab_9sad224 student1
+
+# [КЛИЕНТ 192.168.10.20]
+nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search college.test ipv4.ignore-auto-dns yes
+nmcli con up "Wired connection 1"
+apt update && apt install -y dnsutils
+dig SRV _ldap._tcp.college.test +short
+dig SRV _kerberos._udp.college.test +short
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [DC] Общий ресурс для lab_9sad224
+mkdir -p /srv/lab_9sad224 && chmod 2770 /srv/lab_9sad224
+cat << 'CFG' >> /etc/samba/smb.conf
+
+[lab_9sad224]
+    path = /srv/lab_9sad224
+    read only = no
+    valid users = @"COLLEGE\lab_9sad224"
+    create mask = 0660
+    directory mask = 0770
+CFG
+systemctl restart samba-ad-dc
+
+# [КЛИЕНТ 192.168.10.20] Ввод в домен через realmd + SSSD
+hostnamectl set-hostname cli1.college.test
+DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
+echo "server 192.168.10.10 iburst" >> /etc/chrony/chrony.conf
+systemctl restart chrony
+
+realm discover college.test
+echo 'AdminPass123!' | realm join --user=Administrator college.test
+pam-auth-update --enable mkhomedir
+
+# Проверка:
+id student1@college.test
+smbclient //dc1.college.test/lab_9sad224 -U 'COLLEGE\student1%StudPass123!' -c "ls"
+smbclient //dc1.college.test/lab_9sad224 -U 'COLLEGE\outsider1%OutPass123!' -c "ls"
+journalctl -u sssd -n 25 --no-pager
+EOF
+        echo "Защита: SSSD кэширует доменные учётные записи и использует DNS SRV + Kerberos/LDAP. Доступ к ресурсу ограничивает директива valid users."
+      fi
+      ;;
+
+    28)
+      echo "--- ЗАДАНИЕ 28: Moodle на Debian 13 (MariaDB, Apache + PHP) ---"
+      echo "Узлы: Server (192.168.10.10), Client (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР 192.168.10.10]
+apt update && apt install -y mariadb-server apache2 libapache2-mod-php php php-mysql php-curl php-gd php-intl php-mbstring php-xml php-zip php-cli php-soap php-opcache git unzip
+systemctl enable --now mariadb apache2
+
+mariadb << 'SQL'
+CREATE DATABASE moodle DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'moodleuser'@'localhost' IDENTIFIED BY 'MoodlePass123!';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, CREATE TEMPORARY TABLES, DROP, INDEX, ALTER ON moodle.* TO 'moodleuser'@'localhost';
+FLUSH PRIVILEGES;
+SQL
+mariadb -u moodleuser -pMoodlePass123! moodle -e "SHOW TABLES; SELECT CURRENT_USER();"
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] Настройка PHP, распаковка Moodle и VirtualHost
+PHP_INI=$(php -r "echo php_ini_loaded_file();" | sed 's|/cli/|/apache2/|')
+sed -i 's/^;*max_input_vars.*/max_input_vars = 5000/' "$PHP_INI"
+
+# git clone -b MOODLE_405_STABLE --depth 1 https://github.com/moodle/moodle.git /var/www/html/moodle
+mkdir -p /var/moodledata
+chown -R www-data:www-data /var/www/html/moodle /var/moodledata
+chmod 750 /var/moodledata
+
+cat << 'CFG' > /etc/apache2/sites-available/moodle.conf
+<VirtualHost *:80>
+    DocumentRoot /var/www/html/moodle
+    <Directory /var/www/html/moodle>
+        AllowOverride All
+        Require all granted
+    </Directory>
+    ErrorLog ${APACHE_LOG_DIR}/moodle_error.log
+    CustomLog ${APACHE_LOG_DIR}/moodle_access.log combined
+</VirtualHost>
+CFG
+
+a2dissite 000-default.conf && a2ensite moodle.conf
+apache2ctl configtest && systemctl reload apache2
+
+# После завершения мастера в браузере (http://192.168.10.10) и создания курса:
+systemctl restart mariadb apache2
+systemctl is-active mariadb apache2
+mariadb -u moodleuser -pMoodlePass123! moodle -e "SELECT id, fullname FROM mdl_course;"
+EOF
+        echo "Защита: Каталог /var/moodledata выносится за пределы DocumentRoot для безопасности; параметр max_input_vars >= 5000 обязателен для форм Moodle."
+      fi
+      ;;
+
+    29)
+      echo "--- ЗАДАНИЕ 29: Apache2 (VirtualHost, access.log и error.log) ---"
+      echo "Узлы: Web-server (192.168.10.10), Client (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР 192.168.10.10]
+apt update && apt install -y apache2
+mkdir -p /var/www/site1 /var/www/site2
+cat << 'HTML' > /var/www/site1/index.html
+<!DOCTYPE html><html lang="ru"><meta charset="utf-8">
+<body><h1>Сайт №1 — Первый виртуальный хост</h1></body></html>
+HTML
+cat << 'HTML' > /var/www/site2/index.html
+<!DOCTYPE html><html lang="ru"><meta charset="utf-8">
+<body><h1>Сайт №2 — Второй виртуальный хост</h1></body></html>
+HTML
+chown -R www-data:www-data /var/www/site1 /var/www/site2
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] Два VirtualHost с отдельными журналами
+cat << 'CFG' > /etc/apache2/sites-available/site1.lab.conf
+<VirtualHost *:80>
+    ServerName site1.lab
+    DocumentRoot /var/www/site1
+    ErrorLog ${APACHE_LOG_DIR}/site1_error.log
+    CustomLog ${APACHE_LOG_DIR}/site1_access.log combined
+</VirtualHost>
+CFG
+
+cat << 'CFG' > /etc/apache2/sites-available/site2.lab.conf
+<VirtualHost *:80>
+    ServerName site2.lab
+    DocumentRoot /var/www/site2
+    ErrorLog ${APACHE_LOG_DIR}/site2_error.log
+    CustomLog ${APACHE_LOG_DIR}/site2_access.log combined
+</VirtualHost>
+CFG
+
+a2dissite 000-default.conf
+a2ensite site1.lab.conf site2.lab.conf
+apache2ctl configtest && apache2ctl -S
+systemctl reload apache2
+
+# [КЛИЕНТ 192.168.10.20]
+echo "192.168.10.10 site1.lab site2.lab" >> /etc/hosts
+curl -s http://site1.lab
+curl -s http://site2.lab
+curl -I http://site2.lab/missing_page
+
+# [СЕРВЕР] Журналы:
+tail -n 10 /var/log/apache2/site1_access.log
+tail -n 10 /var/log/apache2/site2_access.log
+tail -n 15 /var/log/apache2/site2_error.log /var/log/apache2/error.log
+EOF
+        echo "Защита: При name-based VirtualHost Apache выбирает сайт по заголовку Host (ServerName). access.log пишет HTTP-запросы (200/404), error.log — ошибки сервера."
+      fi
+      ;;
+
+    30)
+      echo "--- ЗАДАНИЕ 30: Синхронизация времени chrony (сервер, клиент, allow и обрыв) ---"
+      echo "Узлы: NTP-server (192.168.10.10), Client (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [NTP-SERVER 192.168.10.10]
+apt update && apt install -y chrony
+cp /etc/chrony/chrony.conf /etc/chrony/chrony.conf.bak
+cat << 'CFG' > /etc/chrony/chrony.conf
+local stratum 10
+allow 192.168.10.0/24
+driftfile /var/lib/chrony/chrony.drift
+logdir /var/log/chrony
+log tracking measurements statistics
+CFG
+systemctl enable --now chrony && systemctl restart chrony
+ss -ulnp | grep 123
+
+# [КЛИЕНТ 192.168.10.20]
+apt update && apt install -y chrony
+cat << 'CFG' > /etc/chrony/chrony.conf
+server 192.168.10.10 iburst
+driftfile /var/lib/chrony/chrony.drift
+makestep 1.0 3
+logdir /var/log/chrony
+CFG
+systemctl enable --now chrony && systemctl restart chrony
+sleep 5
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [КЛИЕНТ] Проверка синхронизации и смещения (offset)
+chronyc sources -v
+chronyc tracking
+chronyc sourcestats
+
+# [NTP-SERVER] Проверка клиентов и моделирование обрыва
+chronyc clients
+systemctl stop chrony
+
+# [КЛИЕНТ] Проверка при недоступном источнике (Reach падает, символ ^?)
+chronyc burst 4/4
+chronyc sources -v
+chronyc tracking
+journalctl -u chrony -n 30 --no-pager
+timedatectl status
+
+# Не забудьте вернуть службу на сервере: systemctl start chrony
+EOF
+        echo "Защита: Директива allow ограничивает подсеть для UDP/123. В chronyc sources ^* означает активный источник, ^? — недоступен (Reach обнуляется); ход часов компенсируется через chrony.drift."
+      fi
+      ;;
+
+    *)
+      echo "Неверный номер задания. Введите число от 1 до 30."
+      ;;
+  esac
+}
+
+_mdk_render() {
+  _mdk_apply_vars "$(show_task "$1" "$2")"
+}
+
+# Живая печать команды как при ручном вводе
+_mdk_type_live() {
+  local line="$1"
+  local prompt="${USER:-root}@$(hostname -s 2>/dev/null || echo debian):~# "
+  printf '%s' "$prompt"
+  if [[ "$TYPE_MODE" == "fast" || ${#line} -gt 140 ]]; then
+    printf '%s\n' "$line"
+    return
+  fi
+  local i ch delay
+  for (( i=0; i<${#line}; i++ )); do
+    ch="${line:$i:1}"
+    printf '%s' "$ch"
+    delay="0.0$(( (RANDOM % 5) + 2 ))"
+    sleep "$delay" 2>/dev/null || true
+  done
+  printf '\n'
+}
+
+_mdk_exec_human() {
+  local cmd="$1"
+  [[ -z "$cmd" ]] && return 0
+  # Если в блоке есть heredoc (<<), выполняем его целиком, чтобы не сломать многострочность
+  if [[ "$cmd" == *"<<"* ]]; then
+    local first_line
+    first_line=$(echo "$cmd" | grep -vE '^[[:space:]]*(#|$)' | head -n 1)
+    _mdk_type_live "$first_line"
+    _mdk_record_cmd "$first_line"
+    eval "$cmd"
+    local rc=$?
+    [[ $rc -ne 0 ]] && echo "(код: $rc)"
+    return
+  fi
+
+  while IFS= read -r subline; do
+    [[ -z "$subline" || "$subline" == \#* ]] && continue
+    _mdk_type_live "$subline"
+    _mdk_record_cmd "$subline"
+    eval "$subline"
+    local rc=$?
+    [[ $rc -ne 0 ]] && echo "(код: $rc)"
+  done <<< "$cmd"
+}
+
+_mdk_search() {
+  local query="$1"
+  local found=0
+  local res=""
+  local i content title match_line
+  for i in $(seq -w 1 30); do
+    content=$(_mdk_render "$i" "2")
+    if echo "$content" | grep -iqF -- "$query"; then
+      found=1
+      title=$(list_tasks | grep -E "^$i\.")
+      res="${res}[$i] ${title:0:56}"$'\n'
+      match_line=$(echo "$content" | grep -iF -- "$query" | head -n 1)
+      res="${res}  -> ${match_line:0:56}"$'\n'
+    fi
+  done
+  if [[ "$found" -eq 0 ]]; then
+    res="Ничего не найдено по запросу «$query»."
+  fi
+  _mdk_show_window "ПОИСК: $query" "$res"
+}
+
+_mdk_run_blocks() {
+  local num="$1"
+  local mode="$2"
+  local raw_text
+  raw_text=$(_mdk_render "$num" "$mode")
+
+  local block=""
+  local block_idx=0
+  local blocks=()
+  local line
+
+  while IFS= read -r line; do
+    if [[ "$line" == ---* || "$line" == ===* || "$line" == Защита:* || "$line" == Узлы:* ]]; then
+      continue
+    fi
+    if [[ -z "$line" ]]; then
+      if [[ -n "$block" ]]; then
+        blocks+=("$block")
+        block=""
+      fi
+    else
+      if [[ -z "$block" ]]; then
+        block="$line"
+      else
+        block="$block"$'\n'"$line"
+      fi
+    fi
+  done <<< "$raw_text"
+  [[ -n "$block" ]] && blocks+=("$block")
+
+  local b blen ans
+  for b in "${blocks[@]}"; do
+    ((block_idx++))
+    _mdk_alt_on
+    clear 2>/dev/null || true
+    _mdk_line_sep
+    _mdk_box_row "БЛОК #$block_idx (Задание $num) | [y] выполн [s] проп [q] стоп"
+    _mdk_line_sep
+    echo "$b" | head -n 14
+    blen=$(echo "$b" | wc -l)
+    [[ "$blen" -gt 14 ]] && echo "... (всего строк в блоке: $blen)"
+    _mdk_line_sep
+    read -rp "Выполнить в основном терминале? [y/s/q]: " ans
+    case "$ans" in
+      y|Y|д|Д|"")
+        # Выходим из буфера меню -> команда печатается и выполняется в чистой консоли!
+        _mdk_alt_off
+        _mdk_exec_human "$b"
+        echo ""
+        read -rp "[Enter — следующий блок, q — остаться в консоли]: " ans2
+        [[ "$ans2" == "q" || "$ans2" == "Q" ]] && break
+        ;;
+      q|Q|в|В)
+        break
+        ;;
+      *)
+        ;;
+    esac
+  done
+}
+
+_mdk_main() {
+  _mdk_init_vars
+  _mdk_strip_history
+
+  local old_trap
+  old_trap=$(trap -p INT)
+  trap '_mdk_panic; eval "${old_trap:-trap - INT}"; return 0' INT
+
+  _mdk_alt_on
+
+  local input pick choice level rendered action action2 local_list
+  while true; do
+    _mdk_alt_on
+    _mdk_mini_header
+
+    if [[ "$FIRST_RUN_DONE" -eq 0 ]]; then
+      FIRST_RUN_DONE=1
+      _mdk_show_hints
+      echo ""
+    fi
+
+    read -rp "Поиск / № / [l] / [h] / [p] / [x] / [z] / [q]: " input || break
+
+    case "$input" in
+      q|Q|exit|выход)
+        _mdk_alt_off
+        _mdk_strip_history
+        break
+        ;;
+      x|X|ч|Ч)
+        _mdk_panic
+        break
+        ;;
+      z|Z|я|Я)
+        eval "${old_trap:-trap - INT}"
+        _mdk_finalize
+        return 0
+        ;;
+      h|H|р|Р|help|\?)
+        _mdk_show_hints
+        read -rp "Enter — назад..." _
+        continue
+        ;;
+      p|P|з|З|set|setup)
+        _mdk_configure
+        read -rp "Enter — назад..." _
+        continue
+        ;;
+      l|L|д|Д|list|список)
+        local_list=$(list_tasks)
+        _mdk_show_window "СПИСОК ЗАДАНИЙ (1..30)" "$local_list"
+        read -rp "Номер задания (или Enter): " pick
+        if [[ "$pick" =~ ^([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
+          input="$pick"
+        else
+          continue
+        fi
+        ;;
+    esac
+
+    if ! [[ "$input" =~ ^([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
+      [[ -z "$input" ]] && continue
+      _mdk_search "$input"
+      read -rp "Номер задания (1..30) или Enter: " choice
+      if ! [[ "$choice" =~ ^([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
+        continue
+      fi
+    else
+      choice="$input"
+    fi
+
+    echo ""
+    echo "Режим задания №$choice: [1] Базовый  [2] Полный (+ усложнение и защита)"
+    read -rp "Выбор [1/2, по умолч. 2]: " level
+    [[ "$level" != "1" ]] && level="2"
+
+    rendered=$(_mdk_render "$choice" "$level")
+    _mdk_show_window "ЗАДАНИЕ $choice (режим $level)" "$rendered"
+
+    echo "Действие: [Enter] поиск | [a] весь текст | [r] выполнить в консоли ($TYPE_MODE)"
+    read -rp "Выбор: " action
+    if [[ "$action" == "a" || "$action" == "A" || "$action" == "ф" || "$action" == "Ф" ]]; then
+      echo ""
+      echo "$rendered"
+      echo ""
+      read -rp "[r] выполнить в консоли | [Enter] назад: " action2
+      action="$action2"
+    fi
+    if [[ "$action" == "r" || "$action" == "R" || "$action" == "к" || "$action" == "К" ]]; then
+      _mdk_run_blocks "$choice" "$level"
+    fi
+  done
+
+  _mdk_alt_off
+  _mdk_strip_history
+  eval "${old_trap:-trap - INT}"
+}
+
+# Автозапуск при открытии
+_mdk_main
