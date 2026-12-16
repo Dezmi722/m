@@ -43,20 +43,29 @@ _mdk_alt_off() {
   fi
 }
 
-# [2] + [4] Умная работа с историей и зачистка ~/.wget-hsts
+# [2] + [4] Полная зачистка оперативной history, ~/.bash_history и служебных файлов
 _mdk_strip_history() {
   rm -f "$HOME/.wget-hsts" "$HOME/.lesshst" 2>/dev/null || true
   local hf="${HISTFILE:-$HOME/.bash_history}"
-  # Удаляем последнюю команду из оперативной истории (независимо от HISTTIMEFORMAT)
-  local last_line last_num last_cmd
-  last_line=$(HISTTIMEFORMAT="" history 1 2>/dev/null)
-  last_num=$(awk '{print $1}' <<< "$last_line")
-  last_cmd=$(sed 's/^[[:space:]]*[0-9]*[[:space:]]*//' <<< "$last_line")
-  if [[ "$last_cmd" =~ (wget|curl|is\.gd|clck\.ru|githubusercontent|(s|m|run)\.sh|source[[:space:]]+\<\(|bash[[:space:]]+\<\() ]]; then
-    [[ "$last_num" =~ ^[0-9]+$ ]] && history -d "$last_num" 2>/dev/null || true
-  fi
+  local pat='^[[:space:]]*m[[:space:]]*$|((wget|curl).*(is\.gd|clck\.ru|githubusercontent|github\.com|(s|m|run)\.sh))|(source|bash|\.)[[:space:]]+<\('
+
+  # Проходим по всей оперативной истории с конца, чтобы номера при удалении не съезжали
+  local nums=() line num cmd
+  while IFS= read -r line; do
+    num=$(awk '{print $1}' <<< "$line")
+    cmd=$(sed 's/^[[:space:]]*[0-9]*[[:space:]]*//' <<< "$line")
+    if [[ "$num" =~ ^[0-9]+$ ]] && [[ "$cmd" =~ $pat ]]; then
+      nums+=("$num")
+    fi
+  done < <(HISTTIMEFORMAT="" history 2>/dev/null)
+
+  local idx
+  for (( idx=${#nums[@]}-1; idx>=0; idx-- )); do
+    history -d "${nums[$idx]}" 2>/dev/null || true
+  done
+
   if [[ -f "$hf" ]]; then
-    grep -vE 'curl.*(is\.gd|clck\.ru|githubusercontent\.com|(s|m|run)\.sh)|wget.*(is\.gd|clck\.ru|githubusercontent\.com|(s|m|run)\.sh)|(bash|source) <\(' "$hf" > "${hf}.tmp.$$" 2>/dev/null && mv "${hf}.tmp.$$" "$hf" 2>/dev/null || true
+    grep -vE "$pat" "$hf" > "${hf}.tmp.$$" 2>/dev/null && mv "${hf}.tmp.$$" "$hf" 2>/dev/null || true
   fi
 }
 
@@ -88,8 +97,9 @@ _mdk_finalize() {
   history -w 2>/dev/null || true
   clear 2>/dev/null || true
   printf '\e[3J' 2>/dev/null || true
-  unset -f m _mdk_main _mdk_alt_on _mdk_alt_off _mdk_trap_set _mdk_trap_restore _mdk_strip_history _mdk_record_cmd \
-           _mdk_panic _mdk_finalize _mdk_line_sep _mdk_box_row _mdk_show_window _mdk_pager \
+  unset -f m _mdk_main _mdk_init_vars _mdk_alt_on _mdk_alt_off _mdk_trap_set _mdk_trap_restore \
+           _mdk_strip_history _mdk_record_cmd _mdk_panic _mdk_finalize \
+           _mdk_line_sep _mdk_box_row _mdk_show_window _mdk_pager \
            _mdk_show_hints _mdk_apply_vars _mdk_configure _mdk_mini_header \
            _mdk_type_live _mdk_exec_human _mdk_search _mdk_run_blocks \
            list_tasks show_task list_theory show_theory _mdk_theory_menu _mdk_render 2>/dev/null || true
