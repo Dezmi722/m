@@ -257,13 +257,15 @@ show_task() {
   case "$num" in
     1|01)
       echo "--- ЗАДАНИЕ 01: Статический IP, hostname и OpenSSH по ключам ---"
-      echo "Узлы: Server (192.168.10.10/24, srv1), Client (192.168.10.20/24, cli1)"
+      echo "Машины: 2 шт. (Debian 13) — srv1 (192.168.10.10/24) + cli1 (192.168.10.20/24)"
+      echo "Схема: srv1(ens3) <-> cli1(ens3) напрямую (или через Linux-свитч); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 # [СЕРВЕР] 1. Hostname и статический IP
 hostnamectl set-hostname srv1
-echo "127.0.1.1 srv1" >> /etc/hosts
+nano /etc/hosts
+# Добавить строку: 127.0.1.1 srv1
 nmcli con mod "Wired connection 1" ipv4.addresses 192.168.10.10/24 ipv4.gateway 192.168.10.1 ipv4.method manual
 nmcli con up "Wired connection 1"
 ip -br a && hostnamectl
@@ -272,7 +274,8 @@ ip -br a && hostnamectl
 hostnamectl set-hostname cli1
 nmcli con mod "Wired connection 1" ipv4.addresses 192.168.10.20/24 ipv4.gateway 192.168.10.1 ipv4.method manual
 nmcli con up "Wired connection 1"
-echo "192.168.10.10 srv1" >> /etc/hosts
+nano /etc/hosts
+# Добавить строку: 192.168.10.10 srv1
 ping -c 4 192.168.10.10 && ping -c 4 srv1
 EOF
       if [[ "$mode" == "2" ]]; then
@@ -282,7 +285,7 @@ EOF
 # [СЕРВЕР] 1. OpenSSH и пользователь student
 apt update && apt install -y openssh-server
 id student || useradd -m -s /bin/bash student
-echo "student:Pass123!" | chpasswd
+passwd student   # ввести пароль: Pass123!
 systemctl enable --now ssh
 
 # [КЛИЕНТ] 2. Генерация ключа Ed25519 и копирование на сервер
@@ -313,7 +316,8 @@ EOF
 
     2|02)
       echo "--- ЗАДАНИЕ 02: DNS-сервер BIND9 (прямая зона lab.test, PTR, CNAME) ---"
-      echo "Узлы: DNS-server (192.168.10.10), Client (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — DNS-server (192.168.10.10/24) + Client (192.168.10.20/24)"
+      echo "Схема: DNS-server(ens3) <-> Client(ens3) в одной сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -396,7 +400,8 @@ EOF
 
     3|03)
       echo "--- ЗАДАНИЕ 03: DHCP-сервер (dnsmasq) и резервирование IP по MAC ---"
-      echo "Узлы: Server (192.168.10.1/24), Client (DHCP), интерфейс ens3"
+      echo "Машины: 2 шт. (Debian 13) — dhcp-srv (192.168.10.1/24) + Client (DHCP)"
+      echo "Схема: dhcp-srv(ens3) <-> Client(ens3) напрямую (без чужих DHCP!); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -441,7 +446,9 @@ EOF
 ip link show ens3 | grep ether
 
 # [СЕРВЕР] 2. Резервирование IP .50 вне пула .100-.150 (подставить MAC клиента!)
-echo "dhcp-host=50:00:00:02:00:00,client1,192.168.10.50,infinite" >> /etc/dnsmasq.conf
+nano /etc/dnsmasq.conf
+# Добавить в конец (подставить реальный MAC клиента!):
+# dhcp-host=50:00:00:02:00:00,client1,192.168.10.50,infinite
 dnsmasq --test
 systemctl stop dnsmasq
 truncate -s 0 /var/lib/misc/dnsmasq.leases
@@ -461,6 +468,8 @@ EOF
 
     4|04)
       echo "--- ЗАДАНИЕ 04: Пользователи отделов, общая папка, ограниченный sudo и служебная учётка ---"
+      echo "Машины: 1 шт. (Debian 13) — Server"
+      echo "Схема: Server(ens3) -> NAT/Cloud (если нужен интернет для apt install)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -469,14 +478,15 @@ groupadd it_dept
 groupadd sales_dept
 useradd -m -s /bin/bash -G it_dept user_it1
 useradd -m -s /bin/bash -G sales_dept user_sales1
-echo "user_it1:Pass123!" | chpasswd
-echo "user_sales1:Pass123!" | chpasswd
+passwd user_it1   # ввести пароль: Pass123!
+passwd user_sales1   # ввести пароль: Pass123!
 
 mkdir -p /srv/it_shared
 chown root:it_dept /srv/it_shared
 chmod 2770 /srv/it_shared
 
-su user_it1 -c "echo 'Отчёт IT' > /srv/it_shared/report.txt && ls -l /srv/it_shared"
+su user_it1 -c "nano /srv/it_shared/report.txt && ls -l /srv/it_shared"
+# Внутри файла вписать: Отчёт IT
 su user_sales1 -c "ls /srv/it_shared"
 EOF
       if [[ "$mode" == "2" ]]; then
@@ -504,6 +514,8 @@ EOF
 
     5|05)
       echo "--- ЗАДАНИЕ 05: Проектная папка, базовые права и POSIX ACL ---"
+      echo "Машины: 1 шт. (Debian 13) — Server"
+      echo "Схема: Server(ens3) -> NAT/Cloud (если нужен интернет для apt install acl)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -517,13 +529,15 @@ useradd -m -s /bin/bash auditor1
 mkdir -p /srv/project
 chown root:proj_editors /srv/project
 chmod 2775 /srv/project
-echo "Начальный документ проекта" > /srv/project/readme.txt
+nano /srv/project/readme.txt
+# Вписать: Начальный документ проекта
 chown root:proj_editors /srv/project/readme.txt
 chmod 664 /srv/project/readme.txt
 
-su editor1 -c "echo 'Правка от editor1' >> /srv/project/readme.txt && cat /srv/project/readme.txt"
+su editor1 -c "nano /srv/project/readme.txt && cat /srv/project/readme.txt"
+# Дописать строку: Правка от editor1
 su viewer1 -c "cat /srv/project/readme.txt"
-su viewer1 -c "echo 'Попытка записи' >> /srv/project/readme.txt"
+su viewer1 -c "touch /srv/project/fail_write.txt"   # должен быть отказ Permission denied
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
@@ -540,14 +554,15 @@ setfacl -d -m g:proj_viewers:r-x /srv/project
 setfacl -d -m u:auditor1:r-x /srv/project
 setfacl -d -m o::--- /srv/project
 
-su editor1 -c "mkdir /srv/project/sub1 && echo 'new data' > /srv/project/sub1/file1.txt"
+su editor1 -c "mkdir /srv/project/sub1 && nano /srv/project/sub1/file1.txt"
+# Вписать: new data
 getfacl /srv/project
 getfacl /srv/project/sub1/file1.txt
 
 # Демонстрация влияния маски ACL:
 setfacl -m m::r-- /srv/project/sub1/file1.txt
 getfacl /srv/project/sub1/file1.txt
-su editor1 -c "echo 'test' >> /srv/project/sub1/file1.txt"
+su editor1 -c "nano /srv/project/sub1/file1.txt"   # проверить запрет сохранения при маске r--
 setfacl -m m::rw- /srv/project/sub1/file1.txt
 
 ls -ld /srv/project
@@ -560,7 +575,8 @@ EOF
 
     6|06)
       echo "--- ЗАДАНИЕ 06: Контроллер домена Samba AD (edu.test), группа, шара и клиент ---"
-      echo "Узлы: DC (192.168.10.10, dc1.edu.test), Client (192.168.10.20, cli1.edu.test)"
+      echo "Машины: 2 шт. (Debian 13) — DC dc1.edu.test (192.168.10.10/24) + Client cli1 (192.168.10.20/24)"
+      echo "Схема: DC(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -586,7 +602,8 @@ nmcli con up "Wired connection 1"
 samba-tool user create student1 'StudPass123!'
 host -t SRV _ldap._tcp.edu.test 192.168.10.10
 host -t SRV _kerberos._udp.edu.test 192.168.10.10
-echo 'AdminPass123!' | kinit administrator@EDU.TEST && klist
+kinit administrator@EDU.TEST   # ввести пароль: AdminPass123!
+klist
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
@@ -612,11 +629,12 @@ hostnamectl set-hostname cli1.edu.test
 nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search edu.test ipv4.ignore-auto-dns yes
 nmcli con up "Wired connection 1"
 DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
-echo "server 192.168.10.10 iburst" >> /etc/chrony/chrony.conf
+nano /etc/chrony/chrony.conf
+# Добавить строку: server 192.168.10.10 iburst
 systemctl restart chrony
 
 realm discover edu.test
-echo 'AdminPass123!' | realm join --user=Administrator edu.test
+realm join --user=Administrator edu.test   # ввести пароль: AdminPass123!
 pam-auth-update --enable mkhomedir
 
 # Проверка:
@@ -630,7 +648,8 @@ EOF
 
     7|07)
       echo "--- ЗАДАНИЕ 07: OpenLDAP (dc=college,dc=test) и репликация syncrepl ---"
-      echo "Узлы: Master (192.168.10.10), Replica (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — Master (192.168.10.10/24) + Replica (192.168.10.20/24)"
+      echo "Схема: Master(ens3) <-> Replica(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -737,7 +756,8 @@ EOF
 
     8|08)
       echo "--- ЗАДАНИЕ 08: FreeRADIUS (аутентификация, Reject и два клиента) ---"
-      echo "Узлы: Server (.10), Client1 (.20), Client2 (.30)"
+      echo "Машины: 3 шт. (Debian 13) — RADIUS-srv (.10) + Client1 (.20) + Client2 (.30)"
+      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.10.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -803,13 +823,15 @@ EOF
 
     9|09)
       echo "--- ЗАДАНИЕ 09: Политика NAP (nftables) и IPsec-туннель strongSwan ---"
-      echo "Узлы: Server (.10), Admin-client (.20), Restricted-client (.30)"
+      echo "Машины: 3 шт. (Debian 13) — Server (.10) + Admin-cli (.20) + Restricted-cli (.30)"
+      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.10.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 # [СЕРВЕР 192.168.10.10]
 apt update && apt install -y nginx openssh-server nftables strongswan strongswan-swanctl tcpdump
-echo "NAP + IPsec Server" > /var/www/html/index.html
+nano /var/www/html/index.html
+# Вписать: NAP + IPsec Server
 systemctl enable --now nginx ssh nftables
 
 cat << 'CFG' > /etc/nftables.conf
@@ -930,14 +952,16 @@ EOF
 
     10)
       echo "--- ЗАДАНИЕ 10: Динамическая маршрутизация OSPF (FRR) и резервный путь ---"
-      echo "Узлы: R1 (lo 10.255.0.1/32), R2 (lo 10.255.0.2/32), R3 (lo 10.255.0.3/32)"
+      echo "Машины: 3 шт. (Debian 13, FRR) — R1 (lo 10.255.0.1), R2 (lo 10.255.0.2), R3 (lo 10.255.0.3)"
+      echo "Схема: R1(ens3)<->R2(ens3) [10.0.12.0/30]; R1(ens4)<->R3(ens3) [10.0.13.0/30]; R2(ens4)<->R3(ens4) [10.0.23.0/30]"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 # [НА ВСЕХ R1, R2, R3] Установка FRR и IP forwarding
 apt update && apt install -y frr
 sed -i 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons
-echo "net.ipv4.ip_forward=1" > /etc/sysctl.d/99-router.conf
+nano /etc/sysctl.d/99-router.conf
+# Вписать: net.ipv4.ip_forward=1
 sysctl -p /etc/sysctl.d/99-router.conf
 systemctl enable --now frr
 
@@ -1046,7 +1070,8 @@ EOF
 
     11)
       echo "--- ЗАДАНИЕ 11: Сервер печати CUPS, виртуальный PDF-принтер и права ---"
-      echo "Узлы: Print-server (192.168.10.10), Client (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — Print-server (192.168.10.10/24) + Client (192.168.10.20/24)"
+      echo "Схема: Print-server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1062,7 +1087,8 @@ lpstat -p -d
 
 # [КЛИЕНТ 192.168.10.20]
 apt update && apt install -y cups-client
-echo "Тестовый документ на печать — Студент И.И. 9САД-2.24" > ~/doc_test.txt
+nano ~/doc_test.txt
+# Вписать: Тестовый документ на печать — Студент И.И. 9САД-2.24
 lp -h 192.168.10.10:631 -d PDF_Lab ~/doc_test.txt
 lpstat -h 192.168.10.10:631 -o
 EOF
@@ -1081,9 +1107,9 @@ lpadmin -p PDF_Lab -u allow:@print_users,@print_ops
 sed -i 's/^SystemGroup.*/SystemGroup lpadmin print_ops/' /etc/cups/cups-files.conf
 systemctl restart cups
 
-su puser1 -c "echo 'От puser1' | lp -d PDF_Lab"
+su puser1 -c "lp -d PDF_Lab /etc/hostname"
 su puser1 -c "cupsdisable PDF_Lab"
-su pdenied1 -c "echo 'От pdenied1' | lp -d PDF_Lab"
+su pdenied1 -c "lp -d PDF_Lab /etc/hostname"
 su poper1 -c "cupsdisable PDF_Lab && lpstat -p PDF_Lab && cupsenable PDF_Lab"
 
 lpstat -p PDF_Lab -l
@@ -1097,6 +1123,8 @@ EOF
 
     12)
       echo "--- ЗАДАНИЕ 12: Существующий каталог проекта и дисковые квоты на текущей ФС (ext4) ---"
+      echo "Машины: 1 шт. (Debian 13) — Server (квоты на текущей ФС /, доп. диск НЕ нужен)"
+      echo "Схема: Server(ens3) -> NAT/Cloud (если нужен интернет для apt install quota)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1108,7 +1136,8 @@ groupadd project_grp && usermod -aG project_grp qtest
 mkdir -p /srv/project_store
 chown qtest:project_grp /srv/project_store
 chmod 2775 /srv/project_store
-su qtest -c "echo 'Тестовые данные — Студент И.И. 9САД-2.24' > /srv/project_store/init.txt"
+su qtest -c "nano /srv/project_store/init.txt"
+# Вписать: Тестовые данные — Студент И.И. 9САД-2.24
 ls -la /srv/project_store
 EOF
       if [[ "$mode" == "2" ]]; then
@@ -1145,7 +1174,8 @@ EOF
 
     13)
       echo "--- ЗАДАНИЕ 13: Apache2 (VirtualHost, access.log и error.log) ---"
-      echo "Узлы: Web-server (192.168.10.10), Client (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — Web-server (192.168.10.10/24) + Client (192.168.10.20/24)"
+      echo "Схема: Web-server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1191,7 +1221,8 @@ apache2ctl configtest && apache2ctl -S
 systemctl reload apache2
 
 # [КЛИЕНТ 192.168.10.20]
-echo "192.168.10.10 site1.lab site2.lab" >> /etc/hosts
+nano /etc/hosts
+# Добавить строку: 192.168.10.10 site1.lab site2.lab
 curl -s http://site1.lab
 curl -s http://site2.lab
 curl -I http://site2.lab/missing_page
@@ -1207,13 +1238,15 @@ EOF
 
     14)
       echo "--- ЗАДАНИЕ 14: Обратный прокси Nginx (HTTP -> HTTPS с TLS и SAN) ---"
-      echo "Узлы: Backend (.10:8080), Proxy-Nginx (.20, app.lab.local), Client (.30)"
+      echo "Машины: 3 шт. (Debian 13) — Backend (.10:8080) + Proxy-Nginx (.20) + Client (.30)"
+      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.10.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 # [BACKEND 192.168.10.10]
 mkdir -p /srv/backend
-echo "<h1>Backend App</h1>" > /srv/backend/index.html
+nano /srv/backend/index.html
+# Вписать: <h1>Backend App</h1>
 cat << 'CFG' > /etc/systemd/system/backend-http.service
 [Unit]
 Description=Simple Python Backend on 8080
@@ -1280,7 +1313,8 @@ CFG
 nginx -t && systemctl reload nginx
 
 # [КЛИЕНТ 192.168.10.30]
-echo "192.168.10.20 app.lab.local" >> /etc/hosts
+nano /etc/hosts
+# Добавить строку: 192.168.10.20 app.lab.local
 scp root@192.168.10.20:/etc/nginx/ssl/app.crt /usr/local/share/ca-certificates/app-lab.crt
 update-ca-certificates
 curl -I http://app.lab.local
@@ -1292,7 +1326,8 @@ EOF
 
     15)
       echo "--- ЗАДАНИЕ 15: MariaDB (связанные таблицы, мин. права и удалённый доступ) ---"
-      echo "Узлы: DB-server (192.168.10.10), App-client (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — DB-server (192.168.10.10/24) + App-client (192.168.10.20/24)"
+      echo "Схема: DB-server(ens3) <-> App-client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1354,7 +1389,8 @@ EOF
 
     16)
       echo "--- ЗАДАНИЕ 16: Moodle на Debian 13 (MariaDB, Apache + PHP) ---"
-      echo "Узлы: Server (192.168.10.10), Client (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — Moodle-server (192.168.10.10/24) + Client с браузером (.20)"
+      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt/Moodle — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1409,7 +1445,8 @@ EOF
 
     17)
       echo "--- ЗАДАНИЕ 17: Docker (контейнер, сборка образа и save/load) ---"
-      echo "Узлы: Node1 (192.168.10.10), Node2 (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — Node1 (192.168.10.10/24) + Node2 (192.168.10.20/24)"
+      echo "Схема: Node1(ens3) <-> Node2(ens3) в сети 192.168.10.0/24; для apt/Docker — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1456,6 +1493,8 @@ EOF
 
     18)
       echo "--- ЗАДАНИЕ 18: Docker Compose (одиночный контейнер и веб-приложение с публикацией порта) ---"
+      echo "Машины: 2 шт. (Debian 13) — Docker-server (192.168.10.10/24) + Client (192.168.10.20/24)"
+      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt/Docker — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1533,7 +1572,8 @@ EOF
 
     19)
       echo "--- ЗАДАНИЕ 19: Ansible (inventory, playbook для Nginx и идемпотентность) ---"
-      echo "Узлы: Control (192.168.10.10), Managed (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — Control (192.168.10.10/24) + Managed (192.168.10.20/24)"
+      echo "Схема: Control(ens3) <-> Managed(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1617,13 +1657,15 @@ EOF
 
     20)
       echo "--- ЗАДАНИЕ 20: Межсетевой экран nftables (policy drop, SSH и логирование) ---"
-      echo "Узлы: Server (.10), Admin-client (.20), Regular-client (.30)"
+      echo "Машины: 3 шт. (Debian 13) — Server (.10) + Admin-cli (.20) + Regular-cli (.30)"
+      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.10.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 # [СЕРВЕР 192.168.10.10]
 apt update && apt install -y nftables nginx openssh-server
-echo "Firewall Test" > /var/www/html/index.html
+nano /var/www/html/index.html
+# Вписать: Firewall Test
 systemctl enable --now nginx ssh nftables
 
 cat << 'CFG' > /etc/nftables.conf
@@ -1679,13 +1721,15 @@ EOF
 
     21)
       echo "--- ЗАДАНИЕ 21: Полная, инкрементальная и дифференциальная копии ---"
-      echo "Узлы: Server1 (192.168.10.10), Server2 (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — Server1 (192.168.10.10/24) + Server2-backup (192.168.10.20/24)"
+      echo "Схема: Server1(ens3) <-> Server2(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 # [SERVER 1 192.168.10.10]
 mkdir -p /srv/important /tmp/bkp
-echo "Главный отчёт (версия 1) — Студент И.И. 9САД-2.24" > /srv/important/report.txt
+nano /srv/important/report.txt
+# Вписать: Главный отчёт (версия 1) — Студент И.И. 9САД-2.24
 dd if=/dev/urandom of=/srv/important/base_blob.bin bs=1M count=5 status=none
 
 tar -czpf /tmp/bkp/full.tar.gz -g /tmp/bkp/full.snar /srv/important
@@ -1701,11 +1745,13 @@ EOF
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [SERVER 1] Изменения, inc1, inc2 и diff
-echo "Изменение 1 (понедельник)" >> /srv/important/report.txt
+nano /srv/important/report.txt
+# Дописать строку: Изменение 1 (понедельник)
 dd if=/dev/urandom of=/srv/important/day1.bin bs=1M count=2 status=none
 tar -czpf /tmp/bkp/inc1.tar.gz -g /tmp/bkp/inc.snar /srv/important
 
-echo "Изменение 2 (вторник)" >> /srv/important/report.txt
+nano /srv/important/report.txt
+# Дописать строку: Изменение 2 (вторник)
 dd if=/dev/urandom of=/srv/important/day2.bin bs=1M count=1 status=none
 tar -czpf /tmp/bkp/inc2.tar.gz -g /tmp/bkp/inc.snar /srv/important
 
@@ -1730,7 +1776,8 @@ EOF
 
     22)
       echo "--- ЗАДАНИЕ 22: Аварийное восстановление с 2-го узла и оценка RPO/RTO ---"
-      echo "Узлы: App-server (.10), Backup-server (.20), Client (.30)"
+      echo "Машины: 3 шт. (Debian 13) — App-server (.10) + Backup-server (.20) + Client (.30)"
+      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.10.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1799,7 +1846,7 @@ ln -sf /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes
 mariadb < /tmp/restore/notesdb.sql
 nginx -t && systemctl reload nginx
 END_TS=$(date +%s)
-echo "Фактическое время восстановления (RTO): $((END_TS - START_TS)) сек."
+printf "Фактическое время восстановления (RTO): %s сек.\n" "$((END_TS - START_TS))"
 
 # Проверка с клиента: curl -s http://192.168.10.10
 EOF
@@ -1809,7 +1856,8 @@ EOF
 
     23)
       echo "--- ЗАДАНИЕ 23: Мониторинг (Prometheus + Grafana), 2-й узел, алерт и нагрузка ---"
-      echo "Узлы: Mon-server (192.168.10.10), Target-node2 (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — Mon-server (192.168.10.10/24) + Target-node2 (192.168.10.20/24)"
+      echo "Схема: Mon-server(ens3) <-> Target-node2(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1819,7 +1867,8 @@ systemctl enable --now prometheus prometheus-node-exporter
 
 mkdir -p /etc/apt/keyrings
 curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor -o /etc/apt/keyrings/grafana.gpg
-echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list
+nano /etc/apt/sources.list.d/grafana.list
+# Вписать: deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main
 apt update && apt install -y grafana
 systemctl enable --now grafana-server
 
@@ -1877,7 +1926,8 @@ EOF
 
     24)
       echo "--- ЗАДАНИЕ 24: Мониторинг трафика (tcpdump, iftop/nload) и разбор сбоя ---"
-      echo "Узлы: Server (192.168.10.10), Client (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — Server (192.168.10.10/24) + Client (192.168.10.20/24)"
+      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1915,7 +1965,8 @@ EOF
 
     25)
       echo "--- ЗАДАНИЕ 25: SSH по ключам и защита от перебора через Fail2ban ---"
-      echo "Узлы: Server (192.168.10.10), Client (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — Server (192.168.10.10/24) + Client (192.168.10.20/24)"
+      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1923,8 +1974,8 @@ EOF
 apt update && apt install -y openssh-server fail2ban
 useradd -m -s /bin/bash user1
 useradd -m -s /bin/bash testfail
-echo "user1:Pass123!" | chpasswd
-echo "testfail:Secret999!" | chpasswd
+passwd user1   # ввести пароль: Pass123!
+passwd testfail   # ввести пароль: Secret999!
 systemctl enable --now ssh
 
 # [КЛИЕНТ 192.168.10.20]
@@ -1973,7 +2024,8 @@ EOF
 
     26)
       echo "--- ЗАДАНИЕ 26: Синхронизация времени chrony (сервер, клиент, allow и обрыв) ---"
-      echo "Узлы: NTP-server (192.168.10.10), Client (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — NTP-server (192.168.10.10/24) + Client (192.168.10.20/24)"
+      echo "Схема: NTP-server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -2029,6 +2081,8 @@ EOF
 
     27)
       echo "--- ЗАДАНИЕ 27: Периодический отчёт о веб-службе и автовосстановление ---"
+      echo "Машины: 1 шт. (Debian 13) — Web-server"
+      echo "Схема: Web-server(ens3) -> NAT/Cloud (если нужен интернет для apt install nginx)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -2105,7 +2159,8 @@ EOF
 
     28)
       echo "--- ЗАДАНИЕ 28: Туннели GRE и IP-in-IP (MTU, overhead, tcpdump) ---"
-      echo "Узлы: Node1 (172.16.0.1), Node2 (172.16.0.2)"
+      echo "Машины: 2 шт. (Debian 13) — Node1 (172.16.0.1/30) + Node2 (172.16.0.2/30)"
+      echo "Схема: Node1(ens3) <-> Node2(ens3) напрямую (транспортная сеть 172.16.0.0/30); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -2157,13 +2212,15 @@ EOF
 
     29)
       echo "--- ЗАДАНИЕ 29: Samba AD (college.test), OU students, SSSD и шара ---"
-      echo "Узлы: DC (192.168.10.10, dc1.college.test), Client (192.168.10.20, cli1.college.test)"
+      echo "Машины: 2 шт. (Debian 13) — DC dc1.college.test (192.168.10.10/24) + Client cli1 (192.168.10.20/24)"
+      echo "Схема: DC(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 # [DC 192.168.10.10]
 hostnamectl set-hostname dc1.college.test
-echo "192.168.10.10 dc1.college.test dc1" >> /etc/hosts
+nano /etc/hosts
+# Добавить строку: 192.168.10.10 dc1.college.test dc1
 DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba krb5-user winbind smbclient dnsutils acl
 systemctl stop smbd nmbd winbind || true
 systemctl disable smbd nmbd winbind || true
@@ -2209,11 +2266,12 @@ systemctl restart samba-ad-dc
 # [КЛИЕНТ 192.168.10.20] Ввод в домен через realmd + SSSD
 hostnamectl set-hostname cli1.college.test
 DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
-echo "server 192.168.10.10 iburst" >> /etc/chrony/chrony.conf
+nano /etc/chrony/chrony.conf
+# Добавить строку: server 192.168.10.10 iburst
 systemctl restart chrony
 
 realm discover college.test
-echo 'AdminPass123!' | realm join --user=Administrator college.test
+realm join --user=Administrator college.test   # ввести пароль: AdminPass123!
 pam-auth-update --enable mkhomedir
 
 # Проверка:
@@ -2228,13 +2286,15 @@ EOF
 
     30)
       echo "--- ЗАДАНИЕ 30: Веб-служба, обновление через Ansible, журнал APT и откат ---"
-      echo "Узлы: Control (192.168.10.10), Web-server (192.168.10.20)"
+      echo "Машины: 2 шт. (Debian 13) — Control (192.168.10.10/24) + Web-server (192.168.10.20/24)"
+      echo "Схема: Control(ens3) <-> Web-server(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 # [WEB-SERVER 192.168.10.20]
 apt update && apt install -y nginx openssh-server
-echo "<h1>Веб-сервер — Студент И.И. 9САД-2.24</h1>" > /var/www/html/index.html
+nano /var/www/html/index.html
+# Вписать: <h1>Веб-сервер — Студент И.И. 9САД-2.24</h1>
 systemctl enable --now nginx
 dpkg -l nginx | awk '/^ii/ {print $2, $3}' > ~/nginx_version_before.txt
 cat ~/nginx_version_before.txt
@@ -2725,14 +2785,14 @@ _mdk_exec_human() {
     return
   fi
 
-  while IFS= read -r subline; do
+  while IFS= read -r -u 3 subline; do
     [[ -z "$subline" || "$subline" == \#* ]] && continue
     _mdk_type_live "$subline"
     _mdk_record_cmd "$subline"
     eval "$subline"
     local rc=$?
     [[ $rc -ne 0 ]] && echo "(код: $rc)"
-  done <<< "$cmd"
+  done 3<<< "$cmd"
 }
 
 _mdk_search() {
@@ -2788,7 +2848,7 @@ _mdk_run_blocks() {
   local line
 
   while IFS= read -r line; do
-    if [[ "$line" == ---* || "$line" == ===* || "$line" == Защита:* || "$line" == Узлы:* ]]; then
+    if [[ "$line" == ---* || "$line" == ===* || "$line" == Защита:* || "$line" == Узлы:* || "$line" == Машины:* || "$line" == Схема:* ]]; then
       continue
     fi
     if [[ -z "$line" ]]; then
