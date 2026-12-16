@@ -93,7 +93,7 @@ _mdk_finalize() {
            _mdk_show_hints _mdk_apply_vars _mdk_configure _mdk_mini_header \
            _mdk_type_live _mdk_exec_human _mdk_search _mdk_run_blocks \
            list_tasks show_task list_theory show_theory _mdk_theory_menu _mdk_render 2>/dev/null || true
-  unset _mdk_in_alt _mdk_int_saved _mdk_old_int_trap LAB_AUTHOR LAB_IFACE LAB_IP LAB_CON TYPE_MODE FIRST_RUN_DONE BOX_W MAX_LINES 2>/dev/null || true
+  unset _mdk_in_alt _mdk_int_saved _mdk_old_int_trap LAB_AUTHOR LAB_IFACE LAB_IP TYPE_MODE FIRST_RUN_DONE BOX_W MAX_LINES 2>/dev/null || true
 }
 
 # Однобуквенный быстрый вызов в текущей сессии (работает при запуске через source)
@@ -115,7 +115,6 @@ _mdk_init_vars() {
     LAB_AUTHOR="Студент И.И. 9САД-2.24"
     LAB_IFACE="$auto_if"
     LAB_IP="$auto_ip"
-    LAB_CON="Wired connection 1"
     TYPE_MODE="live"
     FIRST_RUN_DONE=0
     BOX_W=64
@@ -180,6 +179,7 @@ _mdk_show_hints() {
   4. Прокрутка везде через стрелки / PgUp / PgDn, выход — q.
   5. [r] — живой посимвольный ввод команд с записью в history.
   6. [x] или Ctrl+C — ПАНИКА | [z] — ФИНАЛ (полная зачистка).
+  * На чистых ВМ Debian 13: nano /etc/apt/sources.list (#deb cdrom:)
 HNT
   _mdk_line_sep
 }
@@ -188,7 +188,6 @@ _mdk_apply_vars() {
   local text="$1"
   text="${text//Студент И.И. 9САД-2.24/$LAB_AUTHOR}"
   text="${text//ens3/$LAB_IFACE}"
-  text="${text//Wired connection 1/$LAB_CON}"
   printf '%s\n' "$text"
 }
 
@@ -197,10 +196,9 @@ _mdk_configure() {
   _mdk_line_sep
   _mdk_box_row "[P] НАСТРОЙКИ СТЕНДА"
   _mdk_line_sep
-  local v_auth v_if v_con v_ip v_tm
+  local v_auth v_if v_ip v_tm
   read -rp "Фамилия/группа [$LAB_AUTHOR]: " v_auth; [[ -n "$v_auth" ]] && LAB_AUTHOR="$v_auth"
   read -rp "Интерфейс [$LAB_IFACE]: " v_if; [[ -n "$v_if" ]] && LAB_IFACE="$v_if"
-  read -rp "Подключение nmcli [$LAB_CON]: " v_con; [[ -n "$v_con" ]] && LAB_CON="$v_con"
   read -rp "Локальный IP [$LAB_IP]: " v_ip; [[ -n "$v_ip" ]] && LAB_IP="$v_ip"
   read -rp "Ввод [1=живая печать / 2=быстро]: " v_tm
   if [[ "$v_tm" == "2" ]]; then TYPE_MODE="fast"; else TYPE_MODE="live"; fi
@@ -262,18 +260,28 @@ show_task() {
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР] 1. Hostname и статический IP
-hostnamectl set-hostname srv1
+# [СЕРВЕР] 1. Hostname и статический IP (/etc/network/interfaces)
+hostnamectl set-hostname srv1; exec bash
 nano /etc/hosts
 # Добавить строку: 127.0.1.1 srv1
-nmcli con mod "Wired connection 1" ipv4.addresses 192.168.10.10/24 ipv4.gateway 192.168.10.1 ipv4.method manual
-nmcli con up "Wired connection 1"
+nano /etc/network/interfaces
+# Вписать для ens3:
+# auto ens3
+# iface ens3 inet static
+# address 192.168.10.10/24
+# gateway 192.168.10.1
+systemctl restart networking
 ip -br a && hostnamectl
 
 # [КЛИЕНТ] 2. Настройка сети и проверка
-hostnamectl set-hostname cli1
-nmcli con mod "Wired connection 1" ipv4.addresses 192.168.10.20/24 ipv4.gateway 192.168.10.1 ipv4.method manual
-nmcli con up "Wired connection 1"
+hostnamectl set-hostname cli1; exec bash
+nano /etc/network/interfaces
+# Вписать для ens3:
+# auto ens3
+# iface ens3 inet static
+# address 192.168.10.20/24
+# gateway 192.168.10.1
+systemctl restart networking
 nano /etc/hosts
 # Добавить строку: 192.168.10.10 srv1
 ping -c 4 192.168.10.10 && ping -c 4 srv1
@@ -284,7 +292,7 @@ EOF
         cat << 'EOF'
 # [СЕРВЕР] 1. OpenSSH и пользователь student
 apt update && apt install -y openssh-server
-id student || useradd -m -s /bin/bash student
+useradd -m -s /bin/bash student
 passwd student   # ввести пароль: Pass123!
 systemctl enable --now ssh
 
@@ -386,8 +394,8 @@ systemctl enable --now named && systemctl reload named
 
 # [КЛИЕНТ 192.168.10.20]
 apt install -y dnsutils
-nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.ignore-auto-dns yes
-nmcli con up "Wired connection 1"
+nano /etc/resolv.conf
+# Вписать: nameserver 192.168.10.10
 dig @192.168.10.10 web.lab.test A +short
 dig @192.168.10.10 files.lab.test A +short
 dig @192.168.10.10 www.lab.test
@@ -405,11 +413,14 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР] 1. Статический IP на ens3
-hostnamectl set-hostname dhcp-srv
-nmcli con show
-nmcli con mod "Wired connection 1" ipv4.addresses 192.168.10.1/24 ipv4.method manual
-nmcli con up "Wired connection 1"
+# [СЕРВЕР] 1. Статический IP на ens3 (/etc/network/interfaces)
+hostnamectl set-hostname dhcp-srv; exec bash
+nano /etc/network/interfaces
+# Вписать для ens3:
+# auto ens3
+# iface ens3 inet static
+# address 192.168.10.1/24
+systemctl restart networking
 ip -br a
 
 # [СЕРВЕР] 2. Установка и настройка dnsmasq
@@ -429,9 +440,13 @@ dnsmasq --test
 systemctl enable --now dnsmasq
 systemctl status dnsmasq --no-pager
 
-# [КЛИЕНТ] 3. Получение адреса по DHCP
-nmcli con mod "Wired connection 1" ipv4.method auto ipv4.addresses "" ipv4.dns "" ipv4.gateway ""
-nmcli con down "Wired connection 1" && nmcli con up "Wired connection 1"
+# [КЛИЕНТ] 3. Получение адреса по DHCP (/etc/network/interfaces)
+nano /etc/network/interfaces
+# Вписать для ens3:
+# auto ens3
+# iface ens3 inet dhcp
+# (Если выдаётся 2 IP — удалить Wired connection 1 в nmtui)
+systemctl restart networking
 ip -br a && ip route && cat /etc/resolv.conf
 
 # [СЕРВЕР] 4. Сохранение сведений об аренде
@@ -455,7 +470,7 @@ truncate -s 0 /var/lib/misc/dnsmasq.leases
 systemctl start dnsmasq
 
 # [КЛИЕНТ] 3. Обновление аренды
-nmcli con down "Wired connection 1" && nmcli con up "Wired connection 1"
+systemctl restart networking
 ip -br a
 
 # [СЕРВЕР] 4. Проверка и журналы (цепочка DORA)
@@ -587,17 +602,19 @@ cat << 'CFG' > /etc/hosts
 192.168.10.10 dc1.edu.test dc1
 CFG
 
-DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba krb5-user winbind smbclient dnsutils acl
-systemctl stop smbd nmbd winbind || true
-systemctl disable smbd nmbd winbind || true
+DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
+systemctl stop smbd nmbd winbind
+systemctl disable smbd nmbd winbind
 rm -f /etc/samba/smb.conf
 
 samba-tool domain provision --use-rfc2307 --realm=EDU.TEST --domain=EDU --server-role=dc --dns-backend=SAMBA_INTERNAL --adminpass='AdminPass123!'
 cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
 systemctl unmask samba-ad-dc && systemctl enable --now samba-ad-dc
 
-nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search edu.test ipv4.ignore-auto-dns yes
-nmcli con up "Wired connection 1"
+nano /etc/resolv.conf
+# Вписать:
+# search edu.test
+# nameserver 192.168.10.10
 
 samba-tool user create student1 'StudPass123!'
 host -t SRV _ldap._tcp.edu.test 192.168.10.10
@@ -626,8 +643,10 @@ systemctl restart samba-ad-dc
 
 # [КЛИЕНТ 192.168.10.20]
 hostnamectl set-hostname cli1.edu.test
-nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search edu.test ipv4.ignore-auto-dns yes
-nmcli con up "Wired connection 1"
+nano /etc/resolv.conf
+# Вписать:
+# search edu.test
+# nameserver 192.168.10.10
 DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
 nano /etc/chrony/chrony.conf
 # Добавить строку: server 192.168.10.10 iburst
@@ -959,10 +978,11 @@ EOF
       cat << 'EOF'
 # [НА ВСЕХ R1, R2, R3] Установка FRR и IP forwarding
 apt update && apt install -y frr
-sed -i 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons
-nano /etc/sysctl.d/99-router.conf
+nano /etc/frr/daemons
+# Поменять строку: ospfd=yes
+nano /etc/sysctl.d/sysctl.conf
 # Вписать: net.ipv4.ip_forward=1
-sysctl -p /etc/sysctl.d/99-router.conf
+sysctl --system
 systemctl enable --now frr
 
 # [R1] Базовая настройка (ens3 -> R2: 10.0.12.1/30)
@@ -2009,7 +2029,7 @@ fail2ban-client status sshd
 
 # [КЛИЕНТ] 4 неудачных попытки:
 for i in 1 2 3 4; do
-  ssh -o PubkeyAuthentication=no -o ConnectTimeout=3 testfail@192.168.10.10 || true
+  ssh -o PubkeyAuthentication=no -o ConnectTimeout=3 testfail@192.168.10.10
 done
 
 # [СЕРВЕР] Проверка бана и разблокировка:
@@ -2221,17 +2241,19 @@ EOF
 hostnamectl set-hostname dc1.college.test
 nano /etc/hosts
 # Добавить строку: 192.168.10.10 dc1.college.test dc1
-DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba krb5-user winbind smbclient dnsutils acl
-systemctl stop smbd nmbd winbind || true
-systemctl disable smbd nmbd winbind || true
+DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
+systemctl stop smbd nmbd winbind
+systemctl disable smbd nmbd winbind
 rm -f /etc/samba/smb.conf
 
 samba-tool domain provision --use-rfc2307 --realm=COLLEGE.TEST --domain=COLLEGE --server-role=dc --dns-backend=SAMBA_INTERNAL --adminpass='AdminPass123!'
 cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
 systemctl unmask samba-ad-dc && systemctl enable --now samba-ad-dc
 
-nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search college.test ipv4.ignore-auto-dns yes
-nmcli con up "Wired connection 1"
+nano /etc/resolv.conf
+# Вписать:
+# search college.test
+# nameserver 192.168.10.10
 
 samba-tool ou create "OU=students"
 samba-tool group add lab_9sad224 --groupou="OU=students"
@@ -2240,8 +2262,10 @@ samba-tool user create outsider1 'OutPass123!' --userou="OU=students"
 samba-tool group addmembers lab_9sad224 student1
 
 # [КЛИЕНТ 192.168.10.20]
-nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search college.test ipv4.ignore-auto-dns yes
-nmcli con up "Wired connection 1"
+nano /etc/resolv.conf
+# Вписать:
+# search college.test
+# nameserver 192.168.10.10
 apt update && apt install -y dnsutils
 dig SRV _ldap._tcp.college.test +short
 dig SRV _kerberos._udp.college.test +short
