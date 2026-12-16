@@ -1,11 +1,33 @@
 #!/usr/bin/env bash
 # МДК 02.01 — Компактный интерактивный справочник (30 заданий, Debian 13)
 # Запуск в 1 действие (пробел в начале + source для истории и функции m):
-#    source <(wget --no-hsts -qO- is.gd/m)
+#    source <(wget --no-hsts -qO- clck.ru/3XN7tw)
 
 # --- Внутренние функции (без exit, чтобы безопасно работать через source) ---
 
 _mdk_in_alt=0
+_mdk_int_saved=0
+_mdk_old_int_trap=""
+
+_mdk_trap_set() {
+  if [[ "$_mdk_int_saved" -eq 0 ]]; then
+    _mdk_old_int_trap=$(trap -p INT)
+    _mdk_int_saved=1
+  fi
+  trap '_mdk_panic; _mdk_trap_restore; return 0' INT
+}
+
+_mdk_trap_restore() {
+  if [[ "$_mdk_int_saved" -eq 1 ]]; then
+    if [[ -n "$_mdk_old_int_trap" ]]; then
+      eval "$_mdk_old_int_trap"
+    else
+      trap - INT
+    fi
+    _mdk_int_saved=0
+    _mdk_old_int_trap=""
+  fi
+}
 
 _mdk_alt_on() {
   if [[ "$_mdk_in_alt" -eq 0 ]]; then
@@ -25,13 +47,13 @@ _mdk_alt_off() {
 _mdk_strip_history() {
   rm -f "$HOME/.wget-hsts" "$HOME/.lesshst" 2>/dev/null || true
   local hf="${HISTFILE:-$HOME/.bash_history}"
-  # Удаляем последнюю команду из оперативной истории, если это был запуск скрипта
-  local last_cmd
-  last_cmd=$(history 1 2>/dev/null | sed 's/^[ ]*[0-9]*[ ]*//')
+  # Удаляем последнюю команду из оперативной истории (независимо от HISTTIMEFORMAT)
+  local last_line last_num last_cmd
+  last_line=$(HISTTIMEFORMAT="" history 1 2>/dev/null)
+  last_num=$(awk '{print $1}' <<< "$last_line")
+  last_cmd=$(sed 's/^[[:space:]]*[0-9]*[[:space:]]*//' <<< "$last_line")
   if [[ "$last_cmd" =~ (wget|curl|is\.gd|clck\.ru|githubusercontent|(s|m|run)\.sh|source[[:space:]]+\<\(|bash[[:space:]]+\<\() ]]; then
-    local last_num
-    last_num=$(history 1 2>/dev/null | awk '{print $1}')
-    [[ -n "$last_num" ]] && history -d "$last_num" 2>/dev/null || true
+    [[ "$last_num" =~ ^[0-9]+$ ]] && history -d "$last_num" 2>/dev/null || true
   fi
   if [[ -f "$hf" ]]; then
     grep -vE 'curl.*(is\.gd|clck\.ru|githubusercontent\.com|(s|m|run)\.sh)|wget.*(is\.gd|clck\.ru|githubusercontent\.com|(s|m|run)\.sh)|(bash|source) <\(' "$hf" > "${hf}.tmp.$$" 2>/dev/null && mv "${hf}.tmp.$$" "$hf" 2>/dev/null || true
@@ -40,13 +62,12 @@ _mdk_strip_history() {
 
 _mdk_record_cmd() {
   local cmd="$1"
-  local hf="${HISTFILE:-$HOME/.bash_history}"
   while IFS= read -r line; do
     [[ -z "$line" || "$line" == \#* ]] && continue
     [[ ${#line} -gt 220 ]] && continue
     history -s -- "$line" 2>/dev/null || true
-    echo "$line" >> "$hf" 2>/dev/null || true
   done <<< "$cmd"
+  history -a 2>/dev/null || true
 }
 
 # [2] Кнопка паники (Ctrl+C или x): мгновенно прячет меню, чистит скролл и показывает обычный вывод
@@ -60,18 +81,19 @@ _mdk_panic() {
 
 # [5] Финальная зачистка перед сдачей преподавателю (кнопка z)
 _mdk_finalize() {
+  _mdk_trap_restore
   _mdk_alt_off
   _mdk_strip_history
   rm -f "$HOME/.wget-hsts" "$HOME/.lesshst" 2>/dev/null || true
   history -w 2>/dev/null || true
   clear 2>/dev/null || true
   printf '\e[3J' 2>/dev/null || true
-  unset -f m _mdk_main _mdk_alt_on _mdk_alt_off _mdk_strip_history _mdk_record_cmd \
+  unset -f m _mdk_main _mdk_alt_on _mdk_alt_off _mdk_trap_set _mdk_trap_restore _mdk_strip_history _mdk_record_cmd \
            _mdk_panic _mdk_finalize _mdk_line_sep _mdk_box_row _mdk_show_window _mdk_pager \
            _mdk_show_hints _mdk_apply_vars _mdk_configure _mdk_mini_header \
            _mdk_type_live _mdk_exec_human _mdk_search _mdk_run_blocks \
            list_tasks show_task list_theory show_theory _mdk_theory_menu _mdk_render 2>/dev/null || true
-  unset _mdk_in_alt LAB_AUTHOR LAB_IFACE LAB_IP LAB_CON TYPE_MODE FIRST_RUN_DONE BOX_W MAX_LINES 2>/dev/null || true
+  unset _mdk_in_alt _mdk_int_saved _mdk_old_int_trap LAB_AUTHOR LAB_IFACE LAB_IP LAB_CON TYPE_MODE FIRST_RUN_DONE BOX_W MAX_LINES 2>/dev/null || true
 }
 
 # Однобуквенный быстрый вызов в текущей сессии (работает при запуске через source)
@@ -195,36 +217,36 @@ _mdk_mini_header() {
 
 list_tasks() {
   cat << 'EOF'
-01. DHCP-сервер (dnsmasq) и резервирование IP по MAC-адресу
-02. Статический IP, hostname и OpenSSH с аутентификацией по ключам
-03. Периодический отчёт о веб-службе и автовосстановление (systemd timer)
-04. Docker Compose: веб-приложение + MariaDB + named volume + healthcheck
-05. Динамическая маршрутизация OSPF на FRRouting (FRR) и резервный путь
-06. Проектная папка, базовые права и POSIX ACL (default ACL и маска)
-07. Политика NAP (nftables) и IPsec-туннель strongSwan для SSH
-08. Отдельное файловое хранилище и дисковые квоты (ext4)
-09. DNS-сервер BIND9: прямая зона lab.test, обратная зона PTR и CNAME
-10. Веб-служба, обновление пакетов через Ansible, журнал APT и план отката
-11. Туннели GRE и IP-in-IP: настройка и сравнение (MTU, overhead, tcpdump)
-12. SSH по ключам и защита от перебора паролей через Fail2ban
-13. FreeRADIUS: аутентификация, отказ неизвестной учётке и два клиента
-14. MariaDB: связанные таблицы, пользователь с мин. правами и удалённый доступ
-15. Аварийное восстановление приложения с второго узла и оценка RPO/RTO
-16. Ansible: inventory, playbook для Nginx и проверка идемпотентности
-17. Пользователи отделов, общая папка, ограниченный sudo и служебная учётка
-18. Контроллер домена Samba AD (edu.test), группа, общая папка и клиент
-19. Мониторинг (Prometheus + Grafana), 2-й узел, алерт и нагрузка
-20. Сервер печати CUPS, виртуальный PDF-принтер, группа печати и права оператора
-21. OpenLDAP (dc=college,dc=test) и репликация только для чтения (syncrepl)
-22. Обратный прокси Nginx: HTTP -> HTTPS с TLS-сертификатом и доверием на клиенте
-23. Полная, инкрементальная и дифференциальная резервные копии и восстановление
-24. Docker: контейнер с веб-страницей, сборка образа и перенос без реестра
-25. Межсетевой экран nftables: политика drop, ограничение SSH и логирование
-26. Мониторинг сетевого трафика (tcpdump, iftop/nload) и разбор неисправности
-27. Samba AD (college.test): OU students, группа lab_9sad224, SSSD и шара
-28. Moodle на Debian 13: MariaDB, Apache + PHP, курс с фамилией и перезапуск
-29. Apache2: виртуальные хосты (VirtualHost), access.log и error.log
-30. Синхронизация времени chrony: сервер, клиент, allow и моделирование обрыва
+01. Статический IP, hostname и OpenSSH с аутентификацией по ключам
+02. DNS-сервер BIND9: прямая зона lab.test, обратная зона PTR и CNAME
+03. DHCP-сервер (dnsmasq) и резервирование IP по MAC-адресу
+04. Пользователи отделов, общая папка, ограниченный sudo и служебная учётка
+05. Проектная папка, базовые права и POSIX ACL (default ACL и маска)
+06. Контроллер домена Samba AD (edu.test), группа, общая папка и клиент
+07. OpenLDAP (dc=college,dc=test) и репликация только для чтения (syncrepl)
+08. FreeRADIUS: аутентификация, отказ неизвестной учётке и два клиента
+09. Политика NAP (nftables) и IPsec-туннель strongSwan для SSH
+10. Динамическая маршрутизация OSPF на FRRouting (FRR) и резервный путь
+11. Сервер печати CUPS, PDF-принтер, группа печати и права оператора
+12. Существующий каталог проекта и дисковые квоты на текущей ФС (ext4)
+13. Apache2: страница с фамилией, 2-й VirtualHost, access.log и error.log
+14. Обратный прокси Nginx: HTTP -> HTTPS с TLS-сертификатом и доверием
+15. MariaDB: связанные таблицы, мин. права и удалённый доступ
+16. Moodle на Debian 13: MariaDB, Apache + PHP, курс с фамилией и перезапуск
+17. Docker: контейнер с веб-страницей, сборка образа и перенос без реестра
+18. Docker Compose: одиночный контейнер и веб-приложение с публикацией порта
+19. Ansible: inventory, playbook для Nginx и проверка идемпотентности
+20. Межсетевой экран nftables: политика drop, ограничение SSH и логирование
+21. Полная, инкрементальная и дифференциальная резервные копии и восстановление
+22. Аварийное восстановление приложения со второго узла и оценка RPO/RTO
+23. Мониторинг (Prometheus + Grafana), 2-й узел, алерт и нагрузка
+24. Мониторинг сетевого трафика (tcpdump, iftop/nload) и разбор сбоя
+25. SSH по ключам и защита от перебора паролей через Fail2ban
+26. Синхронизация времени chrony: сервер, клиент, allow и моделирование обрыва
+27. Периодический отчёт о веб-службе и автовосстановление (systemd timer)
+28. Туннели GRE и IP-in-IP: настройка и сравнение (MTU, overhead, tcpdump)
+29. Samba AD (college.test): OU students, группа lab_9sad224, SSSD и шара
+30. Веб-служба, обновление пакетов через Ansible, журнал APT и план отката
 EOF
 }
 
@@ -234,7 +256,146 @@ show_task() {
 
   case "$num" in
     1|01)
-      echo "--- ЗАДАНИЕ 01: DHCP-сервер (dnsmasq) и резервирование IP по MAC ---"
+      echo "--- ЗАДАНИЕ 01: Статический IP, hostname и OpenSSH по ключам ---"
+      echo "Узлы: Server (192.168.10.10/24, srv1), Client (192.168.10.20/24, cli1)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР] 1. Hostname и статический IP
+hostnamectl set-hostname srv1
+echo "127.0.1.1 srv1" >> /etc/hosts
+nmcli con mod "Wired connection 1" ipv4.addresses 192.168.10.10/24 ipv4.gateway 192.168.10.1 ipv4.method manual
+nmcli con up "Wired connection 1"
+ip -br a && hostnamectl
+
+# [КЛИЕНТ] 2. Настройка сети и проверка
+hostnamectl set-hostname cli1
+nmcli con mod "Wired connection 1" ipv4.addresses 192.168.10.20/24 ipv4.gateway 192.168.10.1 ipv4.method manual
+nmcli con up "Wired connection 1"
+echo "192.168.10.10 srv1" >> /etc/hosts
+ping -c 4 192.168.10.10 && ping -c 4 srv1
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] 1. OpenSSH и пользователь student
+apt update && apt install -y openssh-server
+id student || useradd -m -s /bin/bash student
+echo "student:Pass123!" | chpasswd
+systemctl enable --now ssh
+
+# [КЛИЕНТ] 2. Генерация ключа Ed25519 и копирование на сервер
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+ssh-copy-id student@192.168.10.10
+ssh student@192.168.10.10 "hostname && whoami"
+
+# [СЕРВЕР] 3. Запрет парольного входа и root по паролю
+cat << 'CFG' > /etc/ssh/sshd_config.d/99-hardening.conf
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+PubkeyAuthentication yes
+KbdInteractiveAuthentication no
+CFG
+sshd -t && systemctl reload ssh
+
+# [КЛИЕНТ] 4. Тест успешного и запрещённого входа
+ssh student@192.168.10.10 "id"
+ssh -o PubkeyAuthentication=no root@192.168.10.10
+ssh -o PubkeyAuthentication=no student@192.168.10.10
+
+# [СЕРВЕР] 5. Журнал аутентификации
+journalctl -u ssh -n 40 --no-pager
+EOF
+        echo "Защита: Drop-in конфиги в /etc/ssh/sshd_config.d/ не затираются при обновлении пакета; перед reload обязательна проверка sshd -t."
+      fi
+      ;;
+
+    2|02)
+      echo "--- ЗАДАНИЕ 02: DNS-сервер BIND9 (прямая зона lab.test, PTR, CNAME) ---"
+      echo "Узлы: DNS-server (192.168.10.10), Client (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР 192.168.10.10]
+apt update && apt install -y bind9 bind9-utils dnsutils
+
+cat << 'CFG' > /etc/bind/named.conf.options
+options {
+    directory "/var/cache/bind";
+    listen-on { 127.0.0.1; 192.168.10.10; };
+    allow-query { localhost; 192.168.10.0/24; };
+    recursion yes;
+    dnssec-validation auto;
+};
+CFG
+
+cat << 'CFG' > /etc/bind/named.conf.local
+zone "lab.test" {
+    type master;
+    file "/etc/bind/db.lab.test";
+};
+zone "10.168.192.in-addr.arpa" {
+    type master;
+    file "/etc/bind/db.192.168.10";
+};
+CFG
+
+cat << 'CFG' > /etc/bind/db.lab.test
+$TTL    604800
+@       IN      SOA     ns1.lab.test. admin.lab.test. (
+                        2026112501 ; Serial
+                        604800     ; Refresh
+                        86400      ; Retry
+                        2419200    ; Expire
+                        604800 )   ; Negative Cache TTL
+@       IN      NS      ns1.lab.test.
+ns1     IN      A       192.168.10.10
+web     IN      A       192.168.10.11
+files   IN      A       192.168.10.12
+www     IN      CNAME   web.lab.test.
+CFG
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] Обратная зона PTR
+cat << 'CFG' > /etc/bind/db.192.168.10
+$TTL    604800
+@       IN      SOA     ns1.lab.test. admin.lab.test. (
+                        2026112501 ; Serial
+                        604800     ; Refresh
+                        86400      ; Retry
+                        2419200    ; Expire
+                        604800 )
+@       IN      NS      ns1.lab.test.
+10      IN      PTR     ns1.lab.test.
+11      IN      PTR     web.lab.test.
+12      IN      PTR     files.lab.test.
+CFG
+
+named-checkconf
+named-checkzone lab.test /etc/bind/db.lab.test
+named-checkzone 10.168.192.in-addr.arpa /etc/bind/db.192.168.10
+systemctl enable --now named && systemctl reload named
+
+# [КЛИЕНТ 192.168.10.20]
+apt install -y dnsutils
+nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.ignore-auto-dns yes
+nmcli con up "Wired connection 1"
+dig @192.168.10.10 web.lab.test A +short
+dig @192.168.10.10 files.lab.test A +short
+dig @192.168.10.10 www.lab.test
+dig @192.168.10.10 -x 192.168.10.11 +short
+nslookup 192.168.10.12 192.168.10.10
+EOF
+        echo "Защита: Точка в конце FQDN (web.lab.test.) обязательна, иначе BIND добавит суффикс зоны. Ошибка синтаксиса вызывает SERVFAIL."
+      fi
+      ;;
+
+    3|03)
+      echo "--- ЗАДАНИЕ 03: DHCP-сервер (dnsmasq) и резервирование IP по MAC ---"
       echo "Узлы: Server (192.168.10.1/24), Client (DHCP), интерфейс ens3"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
@@ -298,338 +459,51 @@ EOF
       fi
       ;;
 
-    2|02)
-      echo "--- ЗАДАНИЕ 02: Статический IP, hostname и OpenSSH по ключам ---"
-      echo "Узлы: Server (192.168.10.10/24, srv1), Client (192.168.10.20/24, cli1)"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-# [СЕРВЕР] 1. Hostname и статический IP
-hostnamectl set-hostname srv1
-echo "127.0.1.1 srv1" >> /etc/hosts
-nmcli con mod "Wired connection 1" ipv4.addresses 192.168.10.10/24 ipv4.gateway 192.168.10.1 ipv4.method manual
-nmcli con up "Wired connection 1"
-ip -br a && hostnamectl
-
-# [КЛИЕНТ] 2. Настройка сети и проверка
-hostnamectl set-hostname cli1
-nmcli con mod "Wired connection 1" ipv4.addresses 192.168.10.20/24 ipv4.gateway 192.168.10.1 ipv4.method manual
-nmcli con up "Wired connection 1"
-echo "192.168.10.10 srv1" >> /etc/hosts
-ping -c 4 192.168.10.10 && ping -c 4 srv1
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [СЕРВЕР] 1. OpenSSH и пользователь student
-apt update && apt install -y openssh-server
-id student || useradd -m -s /bin/bash student
-echo "student:Pass123!" | chpasswd
-systemctl enable --now ssh
-
-# [КЛИЕНТ] 2. Генерация ключа Ed25519 и копирование на сервер
-ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
-ssh-copy-id student@192.168.10.10
-ssh student@192.168.10.10 "hostname && whoami"
-
-# [СЕРВЕР] 3. Запрет парольного входа и root по паролю
-cat << 'CFG' > /etc/ssh/sshd_config.d/99-hardening.conf
-PermitRootLogin prohibit-password
-PasswordAuthentication no
-PubkeyAuthentication yes
-KbdInteractiveAuthentication no
-CFG
-sshd -t && systemctl reload ssh
-
-# [КЛИЕНТ] 4. Тест успешного и запрещённого входа
-ssh student@192.168.10.10 "id"
-ssh -o PubkeyAuthentication=no root@192.168.10.10
-ssh -o PubkeyAuthentication=no student@192.168.10.10
-
-# [СЕРВЕР] 5. Журнал аутентификации
-journalctl -u ssh -n 40 --no-pager
-EOF
-        echo "Защита: Drop-in конфиги в /etc/ssh/sshd_config.d/ не затираются при обновлении пакета; перед reload обязательна проверка sshd -t."
-      fi
-      ;;
-
-    3|03)
-      echo "--- ЗАДАНИЕ 03: Периодический отчёт о веб-службе и автовосстановление ---"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-apt update && apt install -y nginx
-systemctl enable --now nginx
-
-cat << 'SCRIPT' > /usr/local/bin/check_web.sh
-#!/bin/bash
-LOG="/var/log/web_status.log"
-TS=$(date '+%Y-%m-%d %H:%M:%S')
-if systemctl is-active --quiet nginx; then
-  echo "$TS | nginx: ACTIVE" >> "$LOG"
-else
-  echo "$TS | nginx: INACTIVE -> attempting restart" >> "$LOG"
-  logger -t web-watchdog -p daemon.warning "nginx stopped, restarting..."
-  systemctl start nginx
-  if systemctl is-active --quiet nginx; then
-    echo "$TS | nginx: RECOVERED" >> "$LOG"
-    logger -t web-watchdog -p daemon.notice "nginx recovered successfully"
-  else
-    echo "$TS | nginx: RECOVERY FAILED" >> "$LOG"
-    logger -t web-watchdog -p daemon.err "nginx recovery failed"
-  fi
-fi
-SCRIPT
-chmod +x /usr/local/bin/check_web.sh
-/usr/local/bin/check_web.sh
-cat /var/log/web_status.log
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-cat << 'CFG' > /etc/systemd/system/web-check.service
-[Unit]
-Description=Check and auto-recover Nginx web service
-After=network.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/check_web.sh
-CFG
-
-cat << 'CFG' > /etc/systemd/system/web-check.timer
-[Unit]
-Description=Run web-check.service every minute
-
-[Timer]
-OnBootSec=30s
-OnUnitActiveSec=1min
-AccuracySec=5s
-Unit=web-check.service
-
-[Install]
-WantedBy=timers.target
-CFG
-
-systemctl daemon-reload
-systemctl enable --now web-check.timer
-systemctl list-timers --all | grep web-check
-
-# Моделирование отказа и проверка восстановления:
-systemctl stop nginx
-systemctl is-active nginx
-sleep 65
-systemctl is-active nginx
-cat /var/log/web_status.log
-journalctl -u web-check.service -n 20 --no-pager
-journalctl -t web-watchdog -n 20 --no-pager
-EOF
-        echo "Защита: systemd timer запускает oneshot-сервис каждую минуту и логирует все запуски и коды возврата в journalctl."
-      fi
-      ;;
-
     4|04)
-      echo "--- ЗАДАНИЕ 04: Docker Compose (WordPress + MariaDB + volume + healthcheck) ---"
+      echo "--- ЗАДАНИЕ 04: Пользователи отделов, общая папка, ограниченный sudo и служебная учётка ---"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-apt update && apt install -y docker.io docker-compose-v2 curl
-systemctl enable --now docker
-mkdir -p /opt/wp-lab && cd /opt/wp-lab
+apt update && apt install -y sudo
+groupadd it_dept
+groupadd sales_dept
+useradd -m -s /bin/bash -G it_dept user_it1
+useradd -m -s /bin/bash -G sales_dept user_sales1
+echo "user_it1:Pass123!" | chpasswd
+echo "user_sales1:Pass123!" | chpasswd
 
-cat << 'CFG' > compose.yaml
-services:
-  db:
-    image: mariadb:11
-    container_name: wp_db
-    restart: unless-stopped
-    environment:
-      MARIADB_ROOT_PASSWORD: RootPass123!
-      MARIADB_DATABASE: wpdb
-      MARIADB_USER: wpuser
-      MARIADB_PASSWORD: WpUser123!
-    volumes:
-      - db_data:/var/lib/mysql
-    networks:
-      - app_net
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
+mkdir -p /srv/it_shared
+chown root:it_dept /srv/it_shared
+chmod 2770 /srv/it_shared
 
-  web:
-    image: wordpress:latest
-    container_name: wp_web
-    restart: unless-stopped
-    ports:
-      - "8080:80"
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      WORDPRESS_DB_HOST: db:3306
-      WORDPRESS_DB_USER: wpuser
-      WORDPRESS_DB_PASSWORD: WpUser123!
-      WORDPRESS_DB_NAME: wpdb
-    volumes:
-      - wp_files:/var/www/html
-    networks:
-      - app_net
-
-volumes:
-  db_data:
-  wp_files:
-
-networks:
-  app_net:
-    driver: bridge
-CFG
-
-docker compose up -d && docker compose ps
+su user_it1 -c "echo 'Отчёт IT' > /srv/it_shared/report.txt && ls -l /srv/it_shared"
+su user_sales1 -c "ls /srv/it_shared"
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# 1. Открыть http://<IP>:8080 в браузере, пройти мастер WordPress и создать запись с фамилией.
-# 2. Проверка записи в БД и пересоздание контейнеров БЕЗ -v:
-docker exec -it wp_db mariadb -uwpuser -pWpUser123! wpdb -e "SELECT ID, post_title, post_status FROM wp_posts;"
-docker compose down
-docker compose up -d
-docker compose ps
+cat << 'CFG' > /etc/sudoers.d/it_dept_nginx
+%it_dept ALL=(root) NOPASSWD: /usr/bin/systemctl status nginx, /usr/bin/systemctl restart nginx
+CFG
+chmod 440 /etc/sudoers.d/it_dept_nginx
+visudo -cf /etc/sudoers.d/it_dept_nginx
 
-# 3. Проверка healthcheck, томов и сети:
-docker inspect --format='{{.Name}}: {{.State.Health.Status}}' wp_db
-docker volume ls | grep wp-lab
-docker network inspect wp-lab_app_net | grep -E "Name|IPv4Address"
-docker compose logs --tail=20 db web
+useradd --system --no-create-home --shell /usr/sbin/nologin svc_backup
+getent passwd svc_backup
+
+su user_it1 -c "sudo -l"
+su user_it1 -c "sudo /usr/bin/systemctl status nginx --no-pager"
+su user_it1 -c "sudo /usr/bin/cat /etc/shadow"
+su svc_backup -c "whoami"
+journalctl _COMM=sudo -n 25 --no-pager
 EOF
-        echo "Защита: condition: service_healthy ждёт готовности MariaDB перед стартом WordPress; named volumes сохраняют данные после docker compose down."
+        echo "Защита: Правила sudo выносятся в /etc/sudoers.d/ с правами 0440 и проверяются visudo -cf. Служебные учётки создаются с /usr/sbin/nologin."
       fi
       ;;
 
     5|05)
-      echo "--- ЗАДАНИЕ 05: Динамическая маршрутизация OSPF (FRR) и резервный путь ---"
-      echo "Узлы: R1 (lo 10.255.0.1/32), R2 (lo 10.255.0.2/32), R3 (lo 10.255.0.3/32)"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-# [НА ВСЕХ R1, R2, R3] Установка FRR и IP forwarding
-apt update && apt install -y frr
-sed -i 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons
-echo "net.ipv4.ip_forward=1" > /etc/sysctl.d/99-router.conf
-sysctl -p /etc/sysctl.d/99-router.conf
-systemctl enable --now frr
-
-# [R1] Базовая настройка (ens3 -> R2: 10.0.12.1/30)
-hostnamectl set-hostname R1
-vtysh << 'VTY'
-configure terminal
-interface lo
- ip address 10.255.0.1/32
- ip ospf area 0
-interface ens3
- ip address 10.0.12.1/30
- ip ospf area 0
- ip ospf network point-to-point
-router ospf
- ospf router-id 1.1.1.1
-end
-write memory
-VTY
-
-# [R2] Базовая настройка (ens3 -> R1: 10.0.12.2/30)
-hostnamectl set-hostname R2
-vtysh << 'VTY'
-configure terminal
-interface lo
- ip address 10.255.0.2/32
- ip ospf area 0
-interface ens3
- ip address 10.0.12.2/30
- ip ospf area 0
- ip ospf network point-to-point
-router ospf
- ospf router-id 2.2.2.2
-end
-write memory
-VTY
-
-# Проверка на R1:
-vtysh -c "show ip ospf neighbor"
-vtysh -c "show ip route ospf"
-ping -c 3 10.255.0.2
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [R1] Линк ens4 к R3 с cost 100
-vtysh << 'VTY'
-configure terminal
-interface ens4
- ip address 10.0.13.1/30
- ip ospf area 0
- ip ospf network point-to-point
- ip ospf cost 100
-end
-write memory
-VTY
-
-# [R2] Линк ens4 к R3 с cost 100
-vtysh << 'VTY'
-configure terminal
-interface ens4
- ip address 10.0.23.2/30
- ip ospf area 0
- ip ospf network point-to-point
- ip ospf cost 100
-end
-write memory
-VTY
-
-# [R3] Оба интерфейса (ens3 -> R1, ens4 -> R2)
-hostnamectl set-hostname R3
-vtysh << 'VTY'
-configure terminal
-interface lo
- ip address 10.255.0.3/32
- ip ospf area 0
-interface ens3
- ip address 10.0.13.2/30
- ip ospf area 0
- ip ospf network point-to-point
- ip ospf cost 100
-interface ens4
- ip address 10.0.23.1/30
- ip ospf area 0
- ip ospf network point-to-point
- ip ospf cost 100
-router ospf
- ospf router-id 3.3.3.3
-end
-write memory
-VTY
-
-# Тест отказа на R1:
-traceroute -n 10.255.0.2
-ip link set ens3 down
-sleep 5
-vtysh -c "show ip route ospf"
-traceroute -n 10.255.0.2
-ip link set ens3 up
-journalctl -u frr -n 40 --no-pager
-EOF
-        echo "Защита: OSPF выбирает путь с наименьшей метрикой (cost). Прямой линк R1-R2 имеет cost 10, резервный через R3 — 200."
-      fi
-      ;;
-
-    6|06)
-      echo "--- ЗАДАНИЕ 06: Проектная папка, базовые права и POSIX ACL ---"
+      echo "--- ЗАДАНИЕ 05: Проектная папка, базовые права и POSIX ACL ---"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -684,8 +558,251 @@ EOF
       fi
       ;;
 
+    6|06)
+      echo "--- ЗАДАНИЕ 06: Контроллер домена Samba AD (edu.test), группа, шара и клиент ---"
+      echo "Узлы: DC (192.168.10.10, dc1.edu.test), Client (192.168.10.20, cli1.edu.test)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [DC 192.168.10.10]
+hostnamectl set-hostname dc1.edu.test
+cat << 'CFG' > /etc/hosts
+127.0.0.1 localhost
+192.168.10.10 dc1.edu.test dc1
+CFG
+
+DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba krb5-user winbind smbclient dnsutils acl
+systemctl stop smbd nmbd winbind || true
+systemctl disable smbd nmbd winbind || true
+rm -f /etc/samba/smb.conf
+
+samba-tool domain provision --use-rfc2307 --realm=EDU.TEST --domain=EDU --server-role=dc --dns-backend=SAMBA_INTERNAL --adminpass='AdminPass123!'
+cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
+systemctl unmask samba-ad-dc && systemctl enable --now samba-ad-dc
+
+nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search edu.test ipv4.ignore-auto-dns yes
+nmcli con up "Wired connection 1"
+
+samba-tool user create student1 'StudPass123!'
+host -t SRV _ldap._tcp.edu.test 192.168.10.10
+host -t SRV _kerberos._udp.edu.test 192.168.10.10
+echo 'AdminPass123!' | kinit administrator@EDU.TEST && klist
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [DC] Группа и общая папка
+samba-tool group add edu_share_grp
+samba-tool group addmembers edu_share_grp student1
+samba-tool user create guest2 'GuestPass123!'
+mkdir -p /srv/edu_share && chmod 2770 /srv/edu_share
+
+cat << 'CFG' >> /etc/samba/smb.conf
+
+[edu_share]
+    path = /srv/edu_share
+    read only = no
+    valid users = @"EDU\edu_share_grp"
+CFG
+systemctl restart samba-ad-dc
+
+# [КЛИЕНТ 192.168.10.20]
+hostnamectl set-hostname cli1.edu.test
+nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search edu.test ipv4.ignore-auto-dns yes
+nmcli con up "Wired connection 1"
+DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
+echo "server 192.168.10.10 iburst" >> /etc/chrony/chrony.conf
+systemctl restart chrony
+
+realm discover edu.test
+echo 'AdminPass123!' | realm join --user=Administrator edu.test
+pam-auth-update --enable mkhomedir
+
+# Проверка:
+id student1@edu.test
+smbclient //dc1.edu.test/edu_share -U 'EDU\student1%StudPass123!' -c "ls"
+smbclient //dc1.edu.test/edu_share -U 'EDU\guest2%GuestPass123!' -c "ls"
+EOF
+        echo "Защита: Samba AD опирается на DNS (SRV-записи _ldap/_kerberos), Kerberos (синхронизация времени < 5 мин) и LDAP."
+      fi
+      ;;
+
     7|07)
-      echo "--- ЗАДАНИЕ 07: Политика NAP (nftables) и IPsec-туннель strongSwan ---"
+      echo "--- ЗАДАНИЕ 07: OpenLDAP (dc=college,dc=test) и репликация syncrepl ---"
+      echo "Узлы: Master (192.168.10.10), Replica (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [MASTER 192.168.10.10]
+apt update && DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
+# Интерактивно настроить домен college.test и пароль AdminPass123!:
+dpkg-reconfigure slapd
+
+cat << 'LDIF' > /tmp/base.ldif
+dn: ou=students,dc=college,dc=test
+objectClass: organizationalUnit
+ou: students
+
+dn: ou=staff,dc=college,dc=test
+objectClass: organizationalUnit
+ou: staff
+
+dn: uid=student1,ou=students,dc=college,dc=test
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: Ivan Ivanov
+sn: Ivanov
+uid: student1
+uidNumber: 2001
+gidNumber: 2001
+homeDirectory: /home/student1
+userPassword: {SSHA}dummy
+
+dn: uid=teacher1,ou=staff,dc=college,dc=test
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: Petr Petrov
+sn: Petrov
+uid: teacher1
+uidNumber: 2002
+gidNumber: 2002
+homeDirectory: /home/teacher1
+
+dn: cn=group9sad,ou=students,dc=college,dc=test
+objectClass: groupOfNames
+cn: group9sad
+member: uid=student1,ou=students,dc=college,dc=test
+LDIF
+
+ldapadd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -f /tmp/base.ldif
+ldappasswd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -s 'Stud123!' "uid=student1,ou=students,dc=college,dc=test"
+
+# [REPLICA 192.168.10.20]
+apt update && DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
+ldapsearch -x -H ldap://192.168.10.10 -b "dc=college,dc=test" "(objectClass=*)" dn cn
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [MASTER] Включение syncprov
+cat << 'LDIF' > /tmp/provider.ldif
+dn: cn=module{0},cn=config
+changetype: modify
+add: olcModuleLoad
+olcModuleLoad: syncprov
+
+dn: olcOverlay=syncprov,olcDatabase={1}mdb,cn=config
+changetype: add
+objectClass: olcOverlayConfig
+objectClass: olcSyncProvConfig
+olcOverlay: syncprov
+olcSpCheckpoint: 100 10
+olcSpSessionlog: 100
+LDIF
+ldapmodify -Y EXTERNAL -H ldapi:/// -f /tmp/provider.ldif
+
+# [REPLICA] Настроить домен college.test и включить syncrepl
+dpkg-reconfigure slapd
+cat << 'LDIF' > /tmp/consumer.ldif
+dn: olcDatabase={1}mdb,cn=config
+changetype: modify
+add: olcSyncrepl
+olcSyncrepl: rid=001 provider=ldap://192.168.10.10 type=refreshAndPersist retry="5 5 300 +" searchbase="dc=college,dc=test" bindmethod=simple binddn="cn=admin,dc=college,dc=test" credentials=AdminPass123!
+-
+add: olcUpdateRef
+olcUpdateRef: ldap://192.168.10.10
+LDIF
+ldapmodify -Y EXTERNAL -H ldapi:/// -f /tmp/consumer.ldif
+
+# [MASTER] Добавление новой записи
+cat << 'LDIF' > /tmp/delta.ldif
+dn: uid=student2,ou=students,dc=college,dc=test
+objectClass: inetOrgPerson
+cn: Alexey Smirnov
+sn: Smirnov
+uid: student2
+LDIF
+ldapadd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -f /tmp/delta.ldif
+
+# [REPLICA] Проверка синхронизации и режима read-only:
+ldapsearch -x -H ldap://127.0.0.1 -b "dc=college,dc=test" "(uid=student2)"
+ldapdelete -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' "uid=student2,ou=students,dc=college,dc=test"
+journalctl -u slapd -n 30 --no-pager | grep -iE "sync|rid"
+EOF
+        echo "Защита: refreshAndPersist поддерживает постоянное соединение consumer с provider, а olcUpdateRef переводит реплику в режим read-only."
+      fi
+      ;;
+
+    8|08)
+      echo "--- ЗАДАНИЕ 08: FreeRADIUS (аутентификация, Reject и два клиента) ---"
+      echo "Узлы: Server (.10), Client1 (.20), Client2 (.30)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР 192.168.10.10]
+apt update && apt install -y freeradius freeradius-utils
+
+cat << 'CFG' >> /etc/freeradius/3.0/clients.conf
+client lab-client1 {
+    ipaddr = 192.168.10.20
+    secret = SecretClient1
+    shortname = client1
+}
+client lab-client2 {
+    ipaddr = 192.168.10.30
+    secret = SecretClient2
+    shortname = client2
+}
+CFG
+
+sed -i '1i student1 Cleartext-Password := "RadPass123"\n\tReply-Message := "Welcome!"\n' /etc/freeradius/3.0/mods-config/files/authorize
+systemctl enable --now freeradius && systemctl restart freeradius
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] Разделение по Client-Shortname и явный DEFAULT Reject
+cat << 'CFG' > /tmp/rad_rules
+student1 Cleartext-Password := "RadPass123", Client-Shortname == "client1"
+    Reply-Message := "Access granted via client1"
+
+operator2 Cleartext-Password := "OpPass456", Client-Shortname == "client2"
+    Reply-Message := "Operator access via client2 only"
+
+DEFAULT Auth-Type := Reject
+    Reply-Message := "Unknown user or forbidden NAS client"
+
+CFG
+cat /etc/freeradius/3.0/mods-config/files/authorize >> /tmp/rad_rules
+mv /tmp/rad_rules /etc/freeradius/3.0/mods-config/files/authorize
+chown freerad:freerad /etc/freeradius/3.0/mods-config/files/authorize
+
+freeradius -XC | tail -n 15
+sed -i 's/auth = no/auth = yes/' /etc/freeradius/3.0/radiusd.conf
+systemctl restart freeradius
+
+# [КЛИЕНТ 1 .20]
+apt update && apt install -y freeradius-utils
+radtest student1 RadPass123 192.168.10.10 0 SecretClient1
+radtest unknown_user wrongpass 192.168.10.10 0 SecretClient1
+radtest operator2 OpPass456 192.168.10.10 0 SecretClient1
+
+# [КЛИЕНТ 2 .30]
+apt update && apt install -y freeradius-utils
+radtest operator2 OpPass456 192.168.10.10 0 SecretClient2
+
+# [СЕРВЕР] Журнал:
+tail -n 30 /var/log/freeradius/radius.log
+EOF
+        echo "Защита: Правило DEFAULT Auth-Type := Reject отклоняет неизвестные учётки, а атрибут Client-Shortname разделяет доступ для разных NAS-клиентов."
+      fi
+      ;;
+
+    9|09)
+      echo "--- ЗАДАНИЕ 09: Политика NAP (nftables) и IPsec-туннель strongSwan ---"
       echo "Узлы: Server (.10), Admin-client (.20), Restricted-client (.30)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
@@ -811,784 +928,124 @@ EOF
       fi
       ;;
 
-    8|08)
-      echo "--- ЗАДАНИЕ 08: Отдельное файловое хранилище и дисковые квоты (ext4) ---"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-apt update && apt install -y quota
-useradd -m -s /bin/bash qtest
-groupadd project_grp && usermod -aG project_grp qtest
-
-dd if=/dev/zero of=/var/project_disk.img bs=1M count=200
-mkfs.ext4 /var/project_disk.img
-mkdir -p /mnt/project_store
-
-echo "/var/project_disk.img /mnt/project_store ext4 loop,defaults,usrquota,grpquota 0 0" >> /etc/fstab
-systemctl daemon-reload
-mount -a
-mount | grep project_store
-
-chown qtest:project_grp /mnt/project_store
-chmod 775 /mnt/project_store
-su qtest -c "echo 'Тестовые данные' > /mnt/project_store/init.txt"
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-quotacheck -cugm /mnt/project_store
-quotaon -v /mnt/project_store
-
-# Soft = 20 МБ (20480 КБ), Hard = 30 МБ (30720 КБ)
-setquota -u qtest 20480 30720 0 0 /mnt/project_store
-setquota -t 604800 604800 /mnt/project_store
-
-# Тест заполнения:
-su qtest -c "dd if=/dev/zero of=/mnt/project_store/file1.bin bs=1M count=15"
-su qtest -c "dd if=/dev/zero of=/mnt/project_store/file2.bin bs=1M count=10"
-su qtest -c "dd if=/dev/zero of=/mnt/project_store/file3.bin bs=1M count=10"
-
-repquota -uvs /mnt/project_store
-quota -us qtest
-EOF
-        echo "Защита: Soft-лимит можно превысить на время grace period (с предупреждением), hard-лимит блокирует запись сразу ошибкой Disk quota exceeded."
-      fi
-      ;;
-
-    9|09)
-      echo "--- ЗАДАНИЕ 09: DNS-сервер BIND9 (прямая зона lab.test, PTR, CNAME) ---"
-      echo "Узлы: DNS-server (192.168.10.10), Client (192.168.10.20)"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-# [СЕРВЕР 192.168.10.10]
-apt update && apt install -y bind9 bind9-utils dnsutils
-
-cat << 'CFG' > /etc/bind/named.conf.options
-options {
-    directory "/var/cache/bind";
-    listen-on { 127.0.0.1; 192.168.10.10; };
-    allow-query { localhost; 192.168.10.0/24; };
-    recursion yes;
-    dnssec-validation auto;
-};
-CFG
-
-cat << 'CFG' > /etc/bind/named.conf.local
-zone "lab.test" {
-    type master;
-    file "/etc/bind/db.lab.test";
-};
-zone "10.168.192.in-addr.arpa" {
-    type master;
-    file "/etc/bind/db.192.168.10";
-};
-CFG
-
-cat << 'CFG' > /etc/bind/db.lab.test
-$TTL    604800
-@       IN      SOA     ns1.lab.test. admin.lab.test. (
-                        2026112501 ; Serial
-                        604800     ; Refresh
-                        86400      ; Retry
-                        2419200    ; Expire
-                        604800 )   ; Negative Cache TTL
-@       IN      NS      ns1.lab.test.
-ns1     IN      A       192.168.10.10
-web     IN      A       192.168.10.11
-files   IN      A       192.168.10.12
-www     IN      CNAME   web.lab.test.
-CFG
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [СЕРВЕР] Обратная зона PTR
-cat << 'CFG' > /etc/bind/db.192.168.10
-$TTL    604800
-@       IN      SOA     ns1.lab.test. admin.lab.test. (
-                        2026112501 ; Serial
-                        604800     ; Refresh
-                        86400      ; Retry
-                        2419200    ; Expire
-                        604800 )
-@       IN      NS      ns1.lab.test.
-10      IN      PTR     ns1.lab.test.
-11      IN      PTR     web.lab.test.
-12      IN      PTR     files.lab.test.
-CFG
-
-named-checkconf
-named-checkzone lab.test /etc/bind/db.lab.test
-named-checkzone 10.168.192.in-addr.arpa /etc/bind/db.192.168.10
-systemctl enable --now named && systemctl reload named
-
-# [КЛИЕНТ 192.168.10.20]
-apt install -y dnsutils
-nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.ignore-auto-dns yes
-nmcli con up "Wired connection 1"
-dig @192.168.10.10 web.lab.test A +short
-dig @192.168.10.10 files.lab.test A +short
-dig @192.168.10.10 www.lab.test
-dig @192.168.10.10 -x 192.168.10.11 +short
-nslookup 192.168.10.12 192.168.10.10
-EOF
-        echo "Защита: Точка в конце FQDN (web.lab.test.) обязательна, иначе BIND добавит суффикс зоны. Ошибка синтаксиса вызывает SERVFAIL."
-      fi
-      ;;
-
     10)
-      echo "--- ЗАДАНИЕ 10: Веб-служба, обновление через Ansible, журнал APT и откат ---"
-      echo "Узлы: Control (192.168.10.10), Web-server (192.168.10.20)"
+      echo "--- ЗАДАНИЕ 10: Динамическая маршрутизация OSPF (FRR) и резервный путь ---"
+      echo "Узлы: R1 (lo 10.255.0.1/32), R2 (lo 10.255.0.2/32), R3 (lo 10.255.0.3/32)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [WEB-SERVER 192.168.10.20]
-apt update && apt install -y nginx openssh-server
-echo "<h1>Лабораторная работа — Веб-сервер</h1>" > /var/www/html/index.html
-systemctl enable --now nginx
-dpkg -l nginx | awk '/^ii/ {print $2, $3}' > ~/nginx_version_before.txt
-cat ~/nginx_version_before.txt
+# [НА ВСЕХ R1, R2, R3] Установка FRR и IP forwarding
+apt update && apt install -y frr
+sed -i 's/^ospfd=no/ospfd=yes/' /etc/frr/daemons
+echo "net.ipv4.ip_forward=1" > /etc/sysctl.d/99-router.conf
+sysctl -p /etc/sysctl.d/99-router.conf
+systemctl enable --now frr
 
-# [CONTROL 192.168.10.10]
-curl -s http://192.168.10.20
-ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
-ssh-copy-id root@192.168.10.20
+# [R1] Базовая настройка (ens3 -> R2: 10.0.12.1/30)
+hostnamectl set-hostname R1
+vtysh << 'VTY'
+configure terminal
+interface lo
+ ip address 10.255.0.1/32
+ ip ospf area 0
+interface ens3
+ ip address 10.0.12.1/30
+ ip ospf area 0
+ ip ospf network point-to-point
+router ospf
+ ospf router-id 1.1.1.1
+end
+write memory
+VTY
+
+# [R2] Базовая настройка (ens3 -> R1: 10.0.12.2/30)
+hostnamectl set-hostname R2
+vtysh << 'VTY'
+configure terminal
+interface lo
+ ip address 10.255.0.2/32
+ ip ospf area 0
+interface ens3
+ ip address 10.0.12.2/30
+ ip ospf area 0
+ ip ospf network point-to-point
+router ospf
+ ospf router-id 2.2.2.2
+end
+write memory
+VTY
+
+# Проверка на R1:
+vtysh -c "show ip ospf neighbor"
+vtysh -c "show ip route ospf"
+ping -c 3 10.255.0.2
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [CONTROL 192.168.10.10]
-apt update && apt install -y ansible
-mkdir -p ~/ansible-upd && cd ~/ansible-upd
+# [R1] Линк ens4 к R3 с cost 100
+vtysh << 'VTY'
+configure terminal
+interface ens4
+ ip address 10.0.13.1/30
+ ip ospf area 0
+ ip ospf network point-to-point
+ ip ospf cost 100
+end
+write memory
+VTY
 
-cat << 'CFG' > inventory.ini
-[webservers]
-web1 ansible_host=192.168.10.20 ansible_user=root
-CFG
-ansible -i inventory.ini webservers -m ping
+# [R2] Линк ens4 к R3 с cost 100
+vtysh << 'VTY'
+configure terminal
+interface ens4
+ ip address 10.0.23.2/30
+ ip ospf area 0
+ ip ospf network point-to-point
+ ip ospf cost 100
+end
+write memory
+VTY
 
-cat << 'CFG' > update_web.yml
----
-- name: Update packages and verify web service
-  hosts: webservers
-  become: true
-  tasks:
-    - name: Update apt cache and upgrade packages
-      ansible.builtin.apt:
-        update_cache: true
-        upgrade: safe
+# [R3] Оба интерфейса (ens3 -> R1, ens4 -> R2)
+hostnamectl set-hostname R3
+vtysh << 'VTY'
+configure terminal
+interface lo
+ ip address 10.255.0.3/32
+ ip ospf area 0
+interface ens3
+ ip address 10.0.13.2/30
+ ip ospf area 0
+ ip ospf network point-to-point
+ ip ospf cost 100
+interface ens4
+ ip address 10.0.23.1/30
+ ip ospf area 0
+ ip ospf network point-to-point
+ ip ospf cost 100
+router ospf
+ ospf router-id 3.3.3.3
+end
+write memory
+VTY
 
-    - name: Ensure nginx is running
-      ansible.builtin.service:
-        name: nginx
-        state: started
-        enabled: true
-
-    - name: Verify HTTP response
-      ansible.builtin.uri:
-        url: http://127.0.0.1/
-        status_code: 200
-CFG
-
-ansible-playbook -i inventory.ini update_web.yml
-
-# [WEB-SERVER] Проверка журналов APT:
-dpkg -l nginx
-tail -n 30 /var/log/apt/history.log
-tail -n 30 /var/log/dpkg.log
+# Тест отказа на R1:
+traceroute -n 10.255.0.2
+ip link set ens3 down
+sleep 5
+vtysh -c "show ip route ospf"
+traceroute -n 10.255.0.2
+ip link set ens3 up
+journalctl -u frr -n 40 --no-pager
 EOF
-        echo "Защита: Откат: 1) найти старую версию в /var/log/apt/history.log; 2) apt-cache policy <пакет>; 3) apt install <пакет>=<версия> --allow-downgrades; 4) рестарт и проверка HTTP 200."
+        echo "Защита: OSPF выбирает путь с наименьшей метрикой (cost). Прямой линк R1-R2 имеет cost 10, резервный через R3 — 200."
       fi
       ;;
 
     11)
-      echo "--- ЗАДАНИЕ 11: Туннели GRE и IP-in-IP (MTU, overhead, tcpdump) ---"
-      echo "Узлы: Node1 (172.16.0.1), Node2 (172.16.0.2)"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-# [ОБА УЗЛА]
-apt update && apt install -y iproute2 tcpdump
-modprobe ip_gre
-modprobe ipip
-
-# [NODE 1] GRE
-ip tunnel add gre1 mode gre local 172.16.0.1 remote 172.16.0.2 ttl 64
-ip addr add 10.10.10.1/30 dev gre1
-ip link set gre1 up
-
-# [NODE 2] GRE
-ip tunnel add gre1 mode gre local 172.16.0.2 remote 172.16.0.1 ttl 64
-ip addr add 10.10.10.2/30 dev gre1
-ip link set gre1 up
-
-# Проверка:
-ip -d link show gre1 && ip addr show gre1
-ping -c 4 10.10.10.2
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [NODE 1] IP-in-IP
-ip tunnel add ipip1 mode ipip local 172.16.0.1 remote 172.16.0.2 ttl 64
-ip addr add 10.20.20.1/30 dev ipip1
-ip link set ipip1 up
-
-# [NODE 2] IP-in-IP
-ip tunnel add ipip1 mode ipip local 172.16.0.2 remote 172.16.0.1 ttl 64
-ip addr add 10.20.20.2/30 dev ipip1
-ip link set ipip1 up
-
-# Сравнение MTU и DF-тест:
-ip link show gre1 | grep mtu
-ip link show ipip1 | grep mtu
-ping -M do -s 1448 -c 2 10.10.10.2
-ping -M do -s 1452 -c 2 10.20.20.2
-
-# Захват пакетов:
-tcpdump -i ens3 -n -v 'proto 47 or proto 4' -c 10
-EOF
-        echo "Защита: IP-in-IP имеет overhead 20 байт (MTU 1480), но носит только IPv4 unicast. GRE — 24 байта (MTU 1476), но поддерживает multicast (OSPF) и IPv6."
-      fi
-      ;;
-
-    12)
-      echo "--- ЗАДАНИЕ 12: SSH по ключам и защита от перебора через Fail2ban ---"
-      echo "Узлы: Server (192.168.10.10), Client (192.168.10.20)"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-# [СЕРВЕР 192.168.10.10]
-apt update && apt install -y openssh-server fail2ban
-useradd -m -s /bin/bash user1
-useradd -m -s /bin/bash testfail
-echo "user1:Pass123!" | chpasswd
-echo "testfail:Secret999!" | chpasswd
-systemctl enable --now ssh
-
-# [КЛИЕНТ 192.168.10.20]
-ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
-ssh-copy-id user1@192.168.10.10
-ssh user1@192.168.10.10 "whoami"
-ssh -o PubkeyAuthentication=no testfail@192.168.10.10
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [СЕРВЕР] Настройка Fail2ban с backend = systemd
-cat << 'CFG' > /etc/fail2ban/jail.local
-[DEFAULT]
-bantime = 5m
-findtime = 10m
-maxretry = 3
-backend = systemd
-banaction = nftables-multiport
-
-[sshd]
-enabled = true
-port = ssh
-filter = sshd
-CFG
-
-systemctl enable --now fail2ban
-systemctl restart fail2ban
-fail2ban-client status sshd
-
-# [КЛИЕНТ] 4 неудачных попытки:
-for i in 1 2 3 4; do
-  ssh -o PubkeyAuthentication=no -o ConnectTimeout=3 testfail@192.168.10.10 || true
-done
-
-# [СЕРВЕР] Проверка бана и разблокировка:
-fail2ban-client status sshd
-nft list table inet f2b-table
-tail -n 30 /var/log/fail2ban.log
-# Разбан: fail2ban-client set sshd unbanip 192.168.10.20
-EOF
-        echo "Защита: В Debian 13 события SSH пишутся в systemd-journald, поэтому в jail.local необходим backend = systemd; бан применяется в nftables."
-      fi
-      ;;
-
-    13)
-      echo "--- ЗАДАНИЕ 13: FreeRADIUS (аутентификация, Reject и два клиента) ---"
-      echo "Узлы: Server (.10), Client1 (.20), Client2 (.30)"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-# [СЕРВЕР 192.168.10.10]
-apt update && apt install -y freeradius freeradius-utils
-
-cat << 'CFG' >> /etc/freeradius/3.0/clients.conf
-client lab-client1 {
-    ipaddr = 192.168.10.20
-    secret = SecretClient1
-    shortname = client1
-}
-client lab-client2 {
-    ipaddr = 192.168.10.30
-    secret = SecretClient2
-    shortname = client2
-}
-CFG
-
-sed -i '1i student1 Cleartext-Password := "RadPass123"\n\tReply-Message := "Welcome!"\n' /etc/freeradius/3.0/mods-config/files/authorize
-systemctl enable --now freeradius && systemctl restart freeradius
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [СЕРВЕР] Разделение по Client-Shortname и явный DEFAULT Reject
-cat << 'CFG' > /tmp/rad_rules
-student1 Cleartext-Password := "RadPass123", Client-Shortname == "client1"
-    Reply-Message := "Access granted via client1"
-
-operator2 Cleartext-Password := "OpPass456", Client-Shortname == "client2"
-    Reply-Message := "Operator access via client2 only"
-
-DEFAULT Auth-Type := Reject
-    Reply-Message := "Unknown user or forbidden NAS client"
-
-CFG
-cat /etc/freeradius/3.0/mods-config/files/authorize >> /tmp/rad_rules
-mv /tmp/rad_rules /etc/freeradius/3.0/mods-config/files/authorize
-chown freerad:freerad /etc/freeradius/3.0/mods-config/files/authorize
-
-freeradius -XC | tail -n 15
-sed -i 's/auth = no/auth = yes/' /etc/freeradius/3.0/radiusd.conf
-systemctl restart freeradius
-
-# [КЛИЕНТ 1 .20]
-apt update && apt install -y freeradius-utils
-radtest student1 RadPass123 192.168.10.10 0 SecretClient1
-radtest unknown_user wrongpass 192.168.10.10 0 SecretClient1
-radtest operator2 OpPass456 192.168.10.10 0 SecretClient1
-
-# [КЛИЕНТ 2 .30]
-apt update && apt install -y freeradius-utils
-radtest operator2 OpPass456 192.168.10.10 0 SecretClient2
-
-# [СЕРВЕР] Журнал:
-tail -n 30 /var/log/freeradius/radius.log
-EOF
-        echo "Защита: Правило DEFAULT Auth-Type := Reject отклоняет неизвестные учётки, а атрибут Client-Shortname разделяет доступ для разных NAS-клиентов."
-      fi
-      ;;
-
-    14)
-      echo "--- ЗАДАНИЕ 14: MariaDB (связанные таблицы, мин. права и удалённый доступ) ---"
-      echo "Узлы: DB-server (192.168.10.10), App-client (192.168.10.20)"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-# [DB-SERVER 192.168.10.10]
-apt update && apt install -y mariadb-server
-systemctl enable --now mariadb
-
-mariadb << 'SQL'
-CREATE DATABASE lab_accounting CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE lab_accounting;
-
-CREATE TABLE departments (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(100) NOT NULL
-);
-
-CREATE TABLE employees (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  full_name VARCHAR(120) NOT NULL,
-  dept_id INT NOT NULL,
-  role VARCHAR(60),
-  FOREIGN KEY (dept_id) REFERENCES departments(id)
-);
-
-INSERT INTO departments (name) VALUES ('Сетевое администрирование'), ('Информационная безопасность');
-INSERT INTO employees (full_name, dept_id, role) VALUES
-  ('Студент И.И.', 1, 'Системный администратор'),
-  ('Иванов А.А.', 2, 'Инженер ИБ');
-
-SELECT e.id, e.full_name, d.name AS department, e.role
-FROM employees e JOIN departments d ON e.dept_id = d.id;
-SQL
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [DB-SERVER] Сетевой доступ и пользователь с минимальными правами
-sed -i 's/^bind-address.*/bind-address = 192.168.10.10/' /etc/mysql/mariadb.conf.d/50-server.cnf
-systemctl restart mariadb
-ss -tlnp | grep 3306
-
-mariadb << 'SQL'
-CREATE USER 'appuser'@'192.168.10.20' IDENTIFIED BY 'AppPass123!';
-GRANT SELECT, INSERT, UPDATE ON lab_accounting.* TO 'appuser'@'192.168.10.20';
-FLUSH PRIVILEGES;
-SHOW GRANTS FOR 'appuser'@'192.168.10.20';
-SQL
-
-# [APP-CLIENT 192.168.10.20]
-apt update && apt install -y mariadb-client
-mariadb -h 192.168.10.10 -u appuser -pAppPass123! lab_accounting -e "SELECT * FROM employees; INSERT INTO employees (full_name, dept_id, role) VALUES ('Петров П.П.', 1, 'Стажёр'); UPDATE employees SET role='Ведущий админ' WHERE id=1;"
-mariadb -h 192.168.10.10 -u appuser -pAppPass123! lab_accounting -e "DROP TABLE employees;"
-mariadb -h 192.168.10.10 -u appuser -pAppPass123! -e "CREATE USER 'hack'@'%' IDENTIFIED BY '123';"
-EOF
-        echo "Защита: Принцип наименьших привилегий: привязка учётной записи к IP клиента ('appuser'@'192.168.10.20') и выдача только SELECT, INSERT, UPDATE без DDL."
-      fi
-      ;;
-
-    15)
-      echo "--- ЗАДАНИЕ 15: Аварийное восстановление с 2-го узла и оценка RPO/RTO ---"
-      echo "Узлы: App-server (.10), Backup-server (.20), Client (.30)"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-# [APP-SERVER 192.168.10.10]
-apt update && apt install -y nginx php-fpm php-mysql mariadb-server rsync
-systemctl enable --now mariadb nginx
-
-mariadb << 'SQL'
-CREATE DATABASE notesdb;
-CREATE USER 'notes'@'localhost' IDENTIFIED BY 'Notes123!';
-GRANT ALL ON notesdb.* TO 'notes'@'localhost';
-USE notesdb;
-CREATE TABLE records (id INT AUTO_INCREMENT PRIMARY KEY, author VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
-INSERT INTO records (author) VALUES ('Студент И.И. 9САД-2.24');
-SQL
-
-mkdir -p /var/www/notes
-cat << 'PHP' > /var/www/notes/index.php
-<?php
-$pdo = new PDO('mysql:host=localhost;dbname=notesdb;charset=utf8mb4', 'notes', 'Notes123!');
-echo "<h1>Учётные записи</h1><ul>";
-foreach ($pdo->query('SELECT id, author, created_at FROM records') as $r) {
-  echo "<li>{$r['id']}: {$r['author']} ({$r['created_at']})</li>";
-}
-echo "</ul>";
-PHP
-
-SOCK=$(ls /run/php/php*-fpm.sock | head -n1)
-cat << CFG > /etc/nginx/sites-available/notes
-server {
-    listen 80 default_server;
-    root /var/www/notes;
-    index index.php;
-    location ~ \.php$ {
-        include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:$SOCK;
-    }
-}
-CFG
-rm -f /etc/nginx/sites-enabled/default
-ln -sf /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes
-nginx -t && systemctl reload nginx
-
-# Резервное копирование на BACKUP-SERVER (192.168.10.20):
-mkdir -p /tmp/bkp
-mysqldump --single-transaction --databases notesdb > /tmp/bkp/notesdb.sql
-tar -czpf /tmp/bkp/app_files.tar.gz /var/www/notes /etc/nginx/sites-available/notes
-ssh root@192.168.10.20 "mkdir -p /srv/backups/app1"
-rsync -avz /tmp/bkp/ root@192.168.10.20:/srv/backups/app1/
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [APP-SERVER] Моделирование аварии:
-rm -rf /var/www/notes /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes /tmp/bkp
-mariadb -e "DROP DATABASE notesdb;"
-systemctl reload nginx
-
-# Восстановление с замером RTO:
-START_TS=$(date +%s)
-mkdir -p /tmp/restore
-rsync -avz root@192.168.10.20:/srv/backups/app1/ /tmp/restore/
-tar -xzpf /tmp/restore/app_files.tar.gz -C /
-ln -sf /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes
-mariadb < /tmp/restore/notesdb.sql
-nginx -t && systemctl reload nginx
-END_TS=$(date +%s)
-echo "Фактическое время восстановления (RTO): $((END_TS - START_TS)) сек."
-
-# Проверка с клиента: curl -s http://192.168.10.10
-EOF
-        echo "Защита: RPO — допустимая потеря данных по времени (зависит от частоты бэкапов); RTO — допустимое время простоя до полного восстановления."
-      fi
-      ;;
-
-    16)
-      echo "--- ЗАДАНИЕ 16: Ansible (inventory, playbook для Nginx и идемпотентность) ---"
-      echo "Узлы: Control (192.168.10.10), Managed (192.168.10.20)"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-# [MANAGED 192.168.10.20]
-apt update && apt install -y openssh-server python3
-systemctl enable --now ssh
-
-# [CONTROL 192.168.10.10]
-apt update && apt install -y ansible openssh-client
-ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
-ssh-copy-id root@192.168.10.20
-
-mkdir -p ~/ansible-nginx && cd ~/ansible-nginx
-cat << 'CFG' > ansible.cfg
-[defaults]
-inventory = ./inventory.ini
-host_key_checking = False
-CFG
-
-cat << 'CFG' > inventory.ini
-[web]
-node1 ansible_host=192.168.10.20 ansible_user=root
-CFG
-
-ansible web -m ping
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [CONTROL] Шаблон и playbook
-cat << 'CFG' > index.html.j2
-<!DOCTYPE html>
-<html lang="ru"><head><meta charset="utf-8"><title>Ansible Lab</title></head>
-<body>
-<h1>Ansible Web Node</h1>
-<p>Хост: {{ inventory_hostname }} ({{ ansible_default_ipv4.address }})</p>
-</body></html>
-CFG
-
-cat << 'CFG' > deploy_nginx.yml
----
-- name: Deploy Nginx with custom page
-  hosts: web
-  become: true
-  tasks:
-    - name: Install nginx package
-      ansible.builtin.package:
-        name: nginx
-        state: present
-
-    - name: Deploy custom index page
-      ansible.builtin.template:
-        src: index.html.j2
-        dest: /var/www/html/index.html
-        owner: www-data
-        group: www-data
-        mode: '0644'
-      notify: Reload nginx
-
-    - name: Ensure nginx is started and enabled
-      ansible.builtin.service:
-        name: nginx
-        state: started
-        enabled: true
-
-  handlers:
-    - name: Reload nginx
-      ansible.builtin.service:
-        name: nginx
-        state: reloaded
-CFG
-
-ansible-playbook deploy_nginx.yml
-ansible-playbook deploy_nginx.yml
-curl -s http://192.168.10.20
-EOF
-        echo "Защита: Идемпотентность: повторный запуск playbook на уже настроенной системе даёт changed=0 и не перезапускает службу без необходимости."
-      fi
-      ;;
-
-    17)
-      echo "--- ЗАДАНИЕ 17: Пользователи отделов, общая папка, ограниченный sudo и служебная учётка ---"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-apt update && apt install -y sudo
-groupadd it_dept
-groupadd sales_dept
-useradd -m -s /bin/bash -G it_dept user_it1
-useradd -m -s /bin/bash -G sales_dept user_sales1
-echo "user_it1:Pass123!" | chpasswd
-echo "user_sales1:Pass123!" | chpasswd
-
-mkdir -p /srv/it_shared
-chown root:it_dept /srv/it_shared
-chmod 2770 /srv/it_shared
-
-su user_it1 -c "echo 'Отчёт IT' > /srv/it_shared/report.txt && ls -l /srv/it_shared"
-su user_sales1 -c "ls /srv/it_shared"
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-cat << 'CFG' > /etc/sudoers.d/it_dept_nginx
-%it_dept ALL=(root) NOPASSWD: /usr/bin/systemctl status nginx, /usr/bin/systemctl restart nginx
-CFG
-chmod 440 /etc/sudoers.d/it_dept_nginx
-visudo -cf /etc/sudoers.d/it_dept_nginx
-
-useradd --system --no-create-home --shell /usr/sbin/nologin svc_backup
-getent passwd svc_backup
-
-su user_it1 -c "sudo -l"
-su user_it1 -c "sudo /usr/bin/systemctl status nginx --no-pager"
-su user_it1 -c "sudo /usr/bin/cat /etc/shadow"
-su svc_backup -c "whoami"
-journalctl _COMM=sudo -n 25 --no-pager
-EOF
-        echo "Защита: Правила sudo выносятся в /etc/sudoers.d/ с правами 0440 и проверяются visudo -cf. Служебные учётки создаются с /usr/sbin/nologin."
-      fi
-      ;;
-
-    18)
-      echo "--- ЗАДАНИЕ 18: Контроллер домена Samba AD (edu.test), группа, шара и клиент ---"
-      echo "Узлы: DC (192.168.10.10, dc1.edu.test), Client (192.168.10.20, cli1.edu.test)"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-# [DC 192.168.10.10]
-hostnamectl set-hostname dc1.edu.test
-cat << 'CFG' > /etc/hosts
-127.0.0.1 localhost
-192.168.10.10 dc1.edu.test dc1
-CFG
-
-DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba krb5-user winbind smbclient dnsutils acl
-systemctl stop smbd nmbd winbind || true
-systemctl disable smbd nmbd winbind || true
-rm -f /etc/samba/smb.conf
-
-samba-tool domain provision --use-rfc2307 --realm=EDU.TEST --domain=EDU --server-role=dc --dns-backend=SAMBA_INTERNAL --adminpass='AdminPass123!'
-cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
-systemctl unmask samba-ad-dc && systemctl enable --now samba-ad-dc
-
-nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search edu.test ipv4.ignore-auto-dns yes
-nmcli con up "Wired connection 1"
-
-samba-tool user create student1 'StudPass123!'
-host -t SRV _ldap._tcp.edu.test 192.168.10.10
-host -t SRV _kerberos._udp.edu.test 192.168.10.10
-echo 'AdminPass123!' | kinit administrator@EDU.TEST && klist
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [DC] Группа и общая папка
-samba-tool group add edu_share_grp
-samba-tool group addmembers edu_share_grp student1
-samba-tool user create guest2 'GuestPass123!'
-mkdir -p /srv/edu_share && chmod 2770 /srv/edu_share
-
-cat << 'CFG' >> /etc/samba/smb.conf
-
-[edu_share]
-    path = /srv/edu_share
-    read only = no
-    valid users = @"EDU\edu_share_grp"
-CFG
-systemctl restart samba-ad-dc
-
-# [КЛИЕНТ 192.168.10.20]
-hostnamectl set-hostname cli1.edu.test
-nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search edu.test ipv4.ignore-auto-dns yes
-nmcli con up "Wired connection 1"
-DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
-echo "server 192.168.10.10 iburst" >> /etc/chrony/chrony.conf
-systemctl restart chrony
-
-realm discover edu.test
-echo 'AdminPass123!' | realm join --user=Administrator edu.test
-pam-auth-update --enable mkhomedir
-
-# Проверка:
-id student1@edu.test
-smbclient //dc1.edu.test/edu_share -U 'EDU\student1%StudPass123!' -c "ls"
-smbclient //dc1.edu.test/edu_share -U 'EDU\guest2%GuestPass123!' -c "ls"
-EOF
-        echo "Защита: Samba AD опирается на DNS (SRV-записи _ldap/_kerberos), Kerberos (синхронизация времени < 5 мин) и LDAP."
-      fi
-      ;;
-
-    19)
-      echo "--- ЗАДАНИЕ 19: Мониторинг (Prometheus + Grafana), 2-й узел, алерт и нагрузка ---"
-      echo "Узлы: Mon-server (192.168.10.10), Target-node2 (192.168.10.20)"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-# [MON-SERVER 192.168.10.10]
-apt update && apt install -y prometheus prometheus-node-exporter stress-ng curl gnupg
-systemctl enable --now prometheus prometheus-node-exporter
-
-mkdir -p /etc/apt/keyrings
-curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor -o /etc/apt/keyrings/grafana.gpg
-echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list
-apt update && apt install -y grafana
-systemctl enable --now grafana-server
-
-# [TARGET-NODE2 192.168.10.20]
-apt update && apt install -y prometheus-node-exporter stress-ng
-systemctl enable --now prometheus-node-exporter
-curl -s http://localhost:9100/metrics | head -n 10
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [MON-SERVER] Правило алерта и конфиг Prometheus
-cat << 'CFG' > /etc/prometheus/alerts.yml
-groups:
-  - name: host_alerts
-    rules:
-      - alert: HighCpuLoad
-        expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100) > 80
-        for: 1m
-        labels:
-          severity: warning
-        annotations:
-          summary: "Высокая загрузка CPU на {{ $labels.instance }}"
-CFG
-
-cat << 'CFG' > /etc/prometheus/prometheus.yml
-global:
-  scrape_interval: 10s
-  evaluation_interval: 10s
-
-rule_files:
-  - /etc/prometheus/alerts.yml
-
-scrape_configs:
-  - job_name: 'debian_nodes'
-    static_configs:
-      - targets: ['127.0.0.1:9100', '192.168.10.20:9100']
-CFG
-
-promtool check config /etc/prometheus/prometheus.yml
-promtool check rules /etc/prometheus/alerts.yml
-systemctl restart prometheus
-
-# [TARGET-NODE2] Нагрузка CPU 90 сек:
-stress-ng --cpu $(nproc) --timeout 90s --metrics-brief
-
-# [MON-SERVER] Проверка целей и алертов:
-curl -s http://localhost:9090/api/v1/targets | grep -E "192.168.10.20|health"
-curl -s http://localhost:9090/api/v1/alerts
-EOF
-        echo "Защита: Выдержка for: 1m отсекает кратковременные пики; если превышение держится дольше окна for (PENDING -> FIRING), это устойчивая проблема."
-      fi
-      ;;
-
-    20)
-      echo "--- ЗАДАНИЕ 20: Сервер печати CUPS, виртуальный PDF-принтер и права ---"
+      echo "--- ЗАДАНИЕ 11: Сервер печати CUPS, виртуальный PDF-принтер и права ---"
       echo "Узлы: Print-server (192.168.10.10), Client (192.168.10.20)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
@@ -1605,7 +1062,7 @@ lpstat -p -d
 
 # [КЛИЕНТ 192.168.10.20]
 apt update && apt install -y cups-client
-echo "Тестовый документ на печать" > ~/doc_test.txt
+echo "Тестовый документ на печать — Студент И.И. 9САД-2.24" > ~/doc_test.txt
 lp -h 192.168.10.10:631 -d PDF_Lab ~/doc_test.txt
 lpstat -h 192.168.10.10:631 -o
 EOF
@@ -1638,115 +1095,118 @@ EOF
       fi
       ;;
 
-    21)
-      echo "--- ЗАДАНИЕ 21: OpenLDAP (dc=college,dc=test) и репликация syncrepl ---"
-      echo "Узлы: Master (192.168.10.10), Replica (192.168.10.20)"
+    12)
+      echo "--- ЗАДАНИЕ 12: Существующий каталог проекта и дисковые квоты на текущей ФС (ext4) ---"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [MASTER 192.168.10.10]
-apt update && DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
-# Интерактивно настроить домен college.test и пароль AdminPass123!:
-dpkg-reconfigure slapd
+# Без создания нового диска/раздела/файла-образа — используем текущую ФС (/)
+apt update && apt install -y quota
+useradd -m -s /bin/bash qtest
+groupadd project_grp && usermod -aG project_grp qtest
 
-cat << 'LDIF' > /tmp/base.ldif
-dn: ou=students,dc=college,dc=test
-objectClass: organizationalUnit
-ou: students
-
-dn: ou=staff,dc=college,dc=test
-objectClass: organizationalUnit
-ou: staff
-
-dn: uid=student1,ou=students,dc=college,dc=test
-objectClass: inetOrgPerson
-objectClass: posixAccount
-cn: Ivan Ivanov
-sn: Ivanov
-uid: student1
-uidNumber: 2001
-gidNumber: 2001
-homeDirectory: /home/student1
-userPassword: {SSHA}dummy
-
-dn: uid=teacher1,ou=staff,dc=college,dc=test
-objectClass: inetOrgPerson
-objectClass: posixAccount
-cn: Petr Petrov
-sn: Petrov
-uid: teacher1
-uidNumber: 2002
-gidNumber: 2002
-homeDirectory: /home/teacher1
-
-dn: cn=group9sad,ou=students,dc=college,dc=test
-objectClass: groupOfNames
-cn: group9sad
-member: uid=student1,ou=students,dc=college,dc=test
-LDIF
-
-ldapadd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -f /tmp/base.ldif
-ldappasswd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -s 'Stud123!' "uid=student1,ou=students,dc=college,dc=test"
-
-# [REPLICA 192.168.10.20]
-apt update && DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
-ldapsearch -x -H ldap://192.168.10.10 -b "dc=college,dc=test" "(objectClass=*)" dn cn
+mkdir -p /srv/project_store
+chown qtest:project_grp /srv/project_store
+chmod 2775 /srv/project_store
+su qtest -c "echo 'Тестовые данные — Студент И.И. 9САД-2.24' > /srv/project_store/init.txt"
+ls -la /srv/project_store
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [MASTER] Включение syncprov
-cat << 'LDIF' > /tmp/provider.ldif
-dn: cn=module{0},cn=config
-changetype: modify
-add: olcModuleLoad
-olcModuleLoad: syncprov
+# 1. Включение usrquota,grpquota на текущей корневой ФС (/) в /etc/fstab
+cp /etc/fstab /etc/fstab.bak
+awk '$2 == "/" && $4 !~ /usrquota/ { $4 = $4 ",usrquota,grpquota" } { print }' /etc/fstab.bak > /etc/fstab
+systemctl daemon-reload
+mount -o remount /
+mount | grep ' on / '
 
-dn: olcOverlay=syncprov,olcDatabase={1}mdb,cn=config
-changetype: add
-objectClass: olcOverlayConfig
-objectClass: olcSyncProvConfig
-olcOverlay: syncprov
-olcSpCheckpoint: 100 10
-olcSpSessionlog: 100
-LDIF
-ldapmodify -Y EXTERNAL -H ldapi:/// -f /tmp/provider.ldif
+# 2. Инициализация и включение квот на /
+quotacheck -cugmf /
+quotaon -v /
 
-# [REPLICA] Настроить домен college.test и включить syncrepl
-dpkg-reconfigure slapd
-cat << 'LDIF' > /tmp/consumer.ldif
-dn: olcDatabase={1}mdb,cn=config
-changetype: modify
-add: olcSyncrepl
-olcSyncrepl: rid=001 provider=ldap://192.168.10.10 type=refreshAndPersist retry="5 5 300 +" searchbase="dc=college,dc=test" bindmethod=simple binddn="cn=admin,dc=college,dc=test" credentials=AdminPass123!
--
-add: olcUpdateRef
-olcUpdateRef: ldap://192.168.10.10
-LDIF
-ldapmodify -Y EXTERNAL -H ldapi:/// -f /tmp/consumer.ldif
+# 3. Назначение квоты пользователю qtest: Soft = 20 МБ (20480 КБ), Hard = 30 МБ (30720 КБ)
+setquota -u qtest 20480 30720 0 0 /
+setquota -t 604800 604800 /
 
-# [MASTER] Добавление новой записи
-cat << 'LDIF' > /tmp/delta.ldif
-dn: uid=student2,ou=students,dc=college,dc=test
-objectClass: inetOrgPerson
-cn: Alexey Smirnov
-sn: Smirnov
-uid: student2
-LDIF
-ldapadd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -f /tmp/delta.ldif
+# 4. Постепенное заполнение каталога и демонстрация предупреждения + отказа:
+su qtest -c "dd if=/dev/zero of=/srv/project_store/file1.bin bs=1M count=15"
+su qtest -c "dd if=/dev/zero of=/srv/project_store/file2.bin bs=1M count=10"
+su qtest -c "dd if=/dev/zero of=/srv/project_store/file3.bin bs=1M count=10"
 
-# [REPLICA] Проверка синхронизации и режима read-only:
-ldapsearch -x -H ldap://127.0.0.1 -b "dc=college,dc=test" "(uid=student2)"
-ldapdelete -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' "uid=student2,ou=students,dc=college,dc=test"
-journalctl -u slapd -n 30 --no-pager | grep -iE "sync|rid"
+# 5. Отчёт о состоянии квот:
+repquota -uvs /
+quota -us qtest
 EOF
-        echo "Защита: refreshAndPersist поддерживает постоянное соединение consumer с provider, а olcUpdateRef переводит реплику в режим read-only."
+        echo "Защита: Квоты включены на текущей ФС (/) через опции usrquota,grpquota. Soft-лимит (20 МБ) допускает временное превышение на grace period с предупреждением, hard-лимит (30 МБ) блокирует запись ошибкой Disk quota exceeded."
       fi
       ;;
 
-    22)
-      echo "--- ЗАДАНИЕ 22: Обратный прокси Nginx (HTTP -> HTTPS с TLS и SAN) ---"
+    13)
+      echo "--- ЗАДАНИЕ 13: Apache2 (VirtualHost, access.log и error.log) ---"
+      echo "Узлы: Web-server (192.168.10.10), Client (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР 192.168.10.10]
+apt update && apt install -y apache2
+mkdir -p /var/www/site1 /var/www/site2
+cat << 'HTML' > /var/www/site1/index.html
+<!DOCTYPE html><html lang="ru"><meta charset="utf-8">
+<body><h1>Сайт №1 — Студент И.И. 9САД-2.24</h1></body></html>
+HTML
+cat << 'HTML' > /var/www/site2/index.html
+<!DOCTYPE html><html lang="ru"><meta charset="utf-8">
+<body><h1>Сайт №2 — Второй виртуальный хост</h1></body></html>
+HTML
+chown -R www-data:www-data /var/www/site1 /var/www/site2
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] Два VirtualHost с отдельными журналами
+cat << 'CFG' > /etc/apache2/sites-available/site1.lab.conf
+<VirtualHost *:80>
+    ServerName site1.lab
+    DocumentRoot /var/www/site1
+    ErrorLog ${APACHE_LOG_DIR}/site1_error.log
+    CustomLog ${APACHE_LOG_DIR}/site1_access.log combined
+</VirtualHost>
+CFG
+
+cat << 'CFG' > /etc/apache2/sites-available/site2.lab.conf
+<VirtualHost *:80>
+    ServerName site2.lab
+    DocumentRoot /var/www/site2
+    ErrorLog ${APACHE_LOG_DIR}/site2_error.log
+    CustomLog ${APACHE_LOG_DIR}/site2_access.log combined
+</VirtualHost>
+CFG
+
+a2dissite 000-default.conf
+a2ensite site1.lab.conf site2.lab.conf
+apache2ctl configtest && apache2ctl -S
+systemctl reload apache2
+
+# [КЛИЕНТ 192.168.10.20]
+echo "192.168.10.10 site1.lab site2.lab" >> /etc/hosts
+curl -s http://site1.lab
+curl -s http://site2.lab
+curl -I http://site2.lab/missing_page
+
+# [СЕРВЕР] Журналы:
+tail -n 10 /var/log/apache2/site1_access.log
+tail -n 10 /var/log/apache2/site2_access.log
+tail -n 15 /var/log/apache2/site2_error.log /var/log/apache2/error.log
+EOF
+        echo "Защита: При name-based VirtualHost Apache выбирает сайт по заголовку Host (ServerName). access.log пишет HTTP-запросы (200/404), error.log — ошибки сервера."
+      fi
+      ;;
+
+    14)
+      echo "--- ЗАДАНИЕ 14: Обратный прокси Nginx (HTTP -> HTTPS с TLS и SAN) ---"
       echo "Узлы: Backend (.10:8080), Proxy-Nginx (.20, app.lab.local), Client (.30)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
@@ -1830,59 +1290,125 @@ EOF
       fi
       ;;
 
-    23)
-      echo "--- ЗАДАНИЕ 23: Полная, инкрементальная и дифференциальная копии ---"
-      echo "Узлы: Server1 (192.168.10.10), Server2 (192.168.10.20)"
+    15)
+      echo "--- ЗАДАНИЕ 15: MariaDB (связанные таблицы, мин. права и удалённый доступ) ---"
+      echo "Узлы: DB-server (192.168.10.10), App-client (192.168.10.20)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [SERVER 1 192.168.10.10]
-mkdir -p /srv/important /tmp/bkp
-echo "Главный отчёт (версия 1)" > /srv/important/report.txt
-dd if=/dev/urandom of=/srv/important/base_blob.bin bs=1M count=5 status=none
+# [DB-SERVER 192.168.10.10]
+apt update && apt install -y mariadb-server
+systemctl enable --now mariadb
 
-tar -czpf /tmp/bkp/full.tar.gz -g /tmp/bkp/full.snar /srv/important
-tar -tzf /tmp/bkp/full.tar.gz > /tmp/bkp/full_manifest.txt
-cp /tmp/bkp/full.snar /tmp/bkp/inc.snar
-cp /tmp/bkp/full.snar /tmp/bkp/diff.snar
+mariadb << 'SQL'
+CREATE DATABASE lab_accounting CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE lab_accounting;
 
-ssh root@192.168.10.20 "mkdir -p /srv/backups"
-scp /tmp/bkp/full.tar.gz /tmp/bkp/full_manifest.txt root@192.168.10.20:/srv/backups/
+CREATE TABLE departments (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL
+);
+
+CREATE TABLE employees (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  full_name VARCHAR(120) NOT NULL,
+  dept_id INT NOT NULL,
+  role VARCHAR(60),
+  FOREIGN KEY (dept_id) REFERENCES departments(id)
+);
+
+INSERT INTO departments (name) VALUES ('Сетевое администрирование'), ('Информационная безопасность');
+INSERT INTO employees (full_name, dept_id, role) VALUES
+  ('Студент И.И. 9САД-2.24', 1, 'Системный администратор'),
+  ('Иванов А.А.', 2, 'Инженер ИБ');
+
+SELECT e.id, e.full_name, d.name AS department, e.role
+FROM employees e JOIN departments d ON e.dept_id = d.id;
+SQL
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [SERVER 1] Изменения, inc1, inc2 и diff
-echo "Изменение 1 (понедельник)" >> /srv/important/report.txt
-dd if=/dev/urandom of=/srv/important/day1.bin bs=1M count=2 status=none
-tar -czpf /tmp/bkp/inc1.tar.gz -g /tmp/bkp/inc.snar /srv/important
+# [DB-SERVER] Сетевой доступ и пользователь с минимальными правами
+sed -i 's/^bind-address.*/bind-address = 192.168.10.10/' /etc/mysql/mariadb.conf.d/50-server.cnf
+systemctl restart mariadb
+ss -tlnp | grep 3306
 
-echo "Изменение 2 (вторник)" >> /srv/important/report.txt
-dd if=/dev/urandom of=/srv/important/day2.bin bs=1M count=1 status=none
-tar -czpf /tmp/bkp/inc2.tar.gz -g /tmp/bkp/inc.snar /srv/important
+mariadb << 'SQL'
+CREATE USER 'appuser'@'192.168.10.20' IDENTIFIED BY 'AppPass123!';
+GRANT SELECT, INSERT, UPDATE ON lab_accounting.* TO 'appuser'@'192.168.10.20';
+FLUSH PRIVILEGES;
+SHOW GRANTS FOR 'appuser'@'192.168.10.20';
+SQL
 
-cp /tmp/bkp/diff.snar /tmp/bkp/diff_run.snar
-tar -czpf /tmp/bkp/diff.tar.gz -g /tmp/bkp/diff_run.snar /srv/important
-scp /tmp/bkp/inc1.tar.gz /tmp/bkp/inc2.tar.gz /tmp/bkp/diff.tar.gz root@192.168.10.20:/srv/backups/
-
-# [SERVER 2] Сравнение и восстановление:
-ls -lh /srv/backups/*.tar.gz
-mkdir -p /tmp/restore_inc /tmp/restore_diff
-tar -xzpGf /srv/backups/full.tar.gz -C /tmp/restore_inc
-tar -xzpGf /srv/backups/inc1.tar.gz -C /tmp/restore_inc
-tar -xzpGf /srv/backups/inc2.tar.gz -C /tmp/restore_inc
-
-tar -xzpGf /srv/backups/full.tar.gz -C /tmp/restore_diff
-tar -xzpGf /srv/backups/diff.tar.gz -C /tmp/restore_diff
-diff -rq /tmp/restore_inc /tmp/restore_diff
+# [APP-CLIENT 192.168.10.20]
+apt update && apt install -y mariadb-client
+mariadb -h 192.168.10.10 -u appuser -pAppPass123! lab_accounting -e "SELECT * FROM employees; INSERT INTO employees (full_name, dept_id, role) VALUES ('Петров П.П.', 1, 'Стажёр'); UPDATE employees SET role='Ведущий админ' WHERE id=1;"
+mariadb -h 192.168.10.10 -u appuser -pAppPass123! lab_accounting -e "DROP TABLE employees;"
+mariadb -h 192.168.10.10 -u appuser -pAppPass123! -e "CREATE USER 'hack'@'%' IDENTIFIED BY '123';"
 EOF
-        echo "Защита: Инкрементальная копия минимальна по размеру, но требует всю цепочку (Full->Inc1->Inc2). Дифференциальная крупнее, но восстанавливается за 2 шага (Full + Diff)."
+        echo "Защита: Принцип наименьших привилегий: привязка учётной записи к IP клиента ('appuser'@'192.168.10.20') и выдача только SELECT, INSERT, UPDATE без DDL."
       fi
       ;;
 
-    24)
-      echo "--- ЗАДАНИЕ 24: Docker (контейнер, сборка образа и save/load) ---"
+    16)
+      echo "--- ЗАДАНИЕ 16: Moodle на Debian 13 (MariaDB, Apache + PHP) ---"
+      echo "Узлы: Server (192.168.10.10), Client (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [СЕРВЕР 192.168.10.10]
+apt update && apt install -y mariadb-server apache2 libapache2-mod-php php php-mysql php-curl php-gd php-intl php-mbstring php-xml php-zip php-cli php-soap php-opcache git unzip
+systemctl enable --now mariadb apache2
+
+mariadb << 'SQL'
+CREATE DATABASE moodle DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'moodleuser'@'localhost' IDENTIFIED BY 'MoodlePass123!';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, CREATE TEMPORARY TABLES, DROP, INDEX, ALTER ON moodle.* TO 'moodleuser'@'localhost';
+FLUSH PRIVILEGES;
+SQL
+mariadb -u moodleuser -pMoodlePass123! moodle -e "SHOW TABLES; SELECT CURRENT_USER();"
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] Настройка PHP, распаковка Moodle и VirtualHost
+PHP_INI=$(php -r "echo php_ini_loaded_file();" | sed 's|/cli/|/apache2/|')
+sed -i 's/^;*max_input_vars.*/max_input_vars = 5000/' "$PHP_INI"
+
+# git clone -b MOODLE_405_STABLE --depth 1 https://github.com/moodle/moodle.git /var/www/html/moodle
+mkdir -p /var/moodledata
+chown -R www-data:www-data /var/www/html/moodle /var/moodledata
+chmod 750 /var/moodledata
+
+cat << 'CFG' > /etc/apache2/sites-available/moodle.conf
+<VirtualHost *:80>
+    DocumentRoot /var/www/html/moodle
+    <Directory /var/www/html/moodle>
+        AllowOverride All
+        Require all granted
+    </Directory>
+    ErrorLog ${APACHE_LOG_DIR}/moodle_error.log
+    CustomLog ${APACHE_LOG_DIR}/moodle_access.log combined
+</VirtualHost>
+CFG
+
+a2dissite 000-default.conf && a2ensite moodle.conf
+apache2ctl configtest && systemctl reload apache2
+
+# После завершения мастера в браузере (http://192.168.10.10) и создания курса:
+systemctl restart mariadb apache2
+systemctl is-active mariadb apache2
+mariadb -u moodleuser -pMoodlePass123! moodle -e "SELECT id, fullname FROM mdl_course;"
+EOF
+        echo "Защита: Каталог /var/moodledata выносится за пределы DocumentRoot для безопасности; параметр max_input_vars >= 5000 обязателен для форм Moodle."
+      fi
+      ;;
+
+    17)
+      echo "--- ЗАДАНИЕ 17: Docker (контейнер, сборка образа и save/load) ---"
       echo "Узлы: Node1 (192.168.10.10), Node2 (192.168.10.20)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
@@ -1895,7 +1421,7 @@ mkdir -p /opt/myweb
 cat << 'HTML' > /opt/myweb/index.html
 <!DOCTYPE html>
 <html lang="ru"><meta charset="utf-8">
-<body><h1>Docker Lab</h1></body></html>
+<body><h1>Docker Lab — Студент И.И. 9САД-2.24</h1></body></html>
 HTML
 
 docker run -d --name web-base -p 8080:80 -v /opt/myweb:/usr/share/nginx/html:ro nginx:alpine
@@ -1928,8 +1454,169 @@ EOF
       fi
       ;;
 
-    25)
-      echo "--- ЗАДАНИЕ 25: Межсетевой экран nftables (policy drop, SSH и логирование) ---"
+    18)
+      echo "--- ЗАДАНИЕ 18: Docker Compose (одиночный контейнер и веб-приложение с публикацией порта) ---"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# 1. Установка Docker и Docker Compose
+apt update && apt install -y docker.io docker-compose-v2 curl
+systemctl enable --now docker
+docker compose version
+
+# 2. Базовый compose.yaml с одним контейнером из готового образа
+mkdir -p /opt/compose-lab && cd /opt/compose-lab
+cat << 'CFG' > compose.yaml
+services:
+  base_app:
+    image: nginx:alpine
+    container_name: lab_base_nginx
+    restart: unless-stopped
+CFG
+
+docker compose up -d
+docker compose ps
+docker exec lab_base_nginx nginx -v
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# 1. Подготовка веб-страницы с фамилией студента и публикация порта 8080
+cd /opt/compose-lab
+mkdir -p /opt/compose-lab/html
+cat << 'HTML' > /opt/compose-lab/html/index.html
+<!DOCTYPE html>
+<html lang="ru"><meta charset="utf-8">
+<body>
+  <h1>Docker Compose Web App</h1>
+  <p>Выполнил: Студент И.И. 9САД-2.24</p>
+</body></html>
+HTML
+
+cat << 'CFG' > compose.yaml
+services:
+  web:
+    image: nginx:alpine
+    container_name: lab_web_app
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./html:/usr/share/nginx/html:ro
+    networks:
+      - app_net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+networks:
+  app_net:
+    driver: bridge
+CFG
+
+docker compose down
+docker compose up -d
+docker compose ps
+docker inspect --format='{{.Name}}: {{.State.Health.Status}}' lab_web_app
+
+# [КЛИЕНТ] 2. Проверка доступа к веб-приложению по сети (подставить IP сервера):
+# curl -s http://192.168.10.10:8080
+curl -s http://127.0.0.1:8080
+docker compose logs --tail=20 web
+EOF
+        echo "Защита: Docker Compose декларативно описывает сервисы, порты (8080:80), тома (bind/named volume) и healthcheck. Контейнер доступен клиенту по IP сервера и порту 8080."
+      fi
+      ;;
+
+    19)
+      echo "--- ЗАДАНИЕ 19: Ansible (inventory, playbook для Nginx и идемпотентность) ---"
+      echo "Узлы: Control (192.168.10.10), Managed (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [MANAGED 192.168.10.20]
+apt update && apt install -y openssh-server python3
+systemctl enable --now ssh
+
+# [CONTROL 192.168.10.10]
+apt update && apt install -y ansible openssh-client
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+ssh-copy-id root@192.168.10.20
+
+mkdir -p ~/ansible-nginx && cd ~/ansible-nginx
+cat << 'CFG' > ansible.cfg
+[defaults]
+inventory = ./inventory.ini
+host_key_checking = False
+CFG
+
+cat << 'CFG' > inventory.ini
+[web]
+node1 ansible_host=192.168.10.20 ansible_user=root
+CFG
+
+ansible web -m ping
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [CONTROL] Шаблон и playbook
+cat << 'CFG' > index.html.j2
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Ansible Lab</title></head>
+<body>
+<h1>Ansible Web Node — Студент И.И. 9САД-2.24</h1>
+<p>Хост: {{ inventory_hostname }} ({{ ansible_default_ipv4.address }})</p>
+</body></html>
+CFG
+
+cat << 'CFG' > deploy_nginx.yml
+---
+- name: Deploy Nginx with custom page
+  hosts: web
+  become: true
+  tasks:
+    - name: Install nginx package
+      ansible.builtin.package:
+        name: nginx
+        state: present
+
+    - name: Deploy custom index page
+      ansible.builtin.template:
+        src: index.html.j2
+        dest: /var/www/html/index.html
+        owner: www-data
+        group: www-data
+        mode: '0644'
+      notify: Reload nginx
+
+    - name: Ensure nginx is started and enabled
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Reload nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+CFG
+
+ansible-playbook deploy_nginx.yml
+ansible-playbook deploy_nginx.yml
+curl -s http://192.168.10.20
+EOF
+        echo "Защита: Идемпотентность: повторный запуск playbook на уже настроенной системе даёт changed=0 и не перезапускает службу без необходимости."
+      fi
+      ;;
+
+    20)
+      echo "--- ЗАДАНИЕ 20: Межсетевой экран nftables (policy drop, SSH и логирование) ---"
       echo "Узлы: Server (.10), Admin-client (.20), Regular-client (.30)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
@@ -1990,8 +1677,206 @@ EOF
       fi
       ;;
 
-    26)
-      echo "--- ЗАДАНИЕ 26: Мониторинг трафика (tcpdump, iftop/nload) и разбор сбоя ---"
+    21)
+      echo "--- ЗАДАНИЕ 21: Полная, инкрементальная и дифференциальная копии ---"
+      echo "Узлы: Server1 (192.168.10.10), Server2 (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [SERVER 1 192.168.10.10]
+mkdir -p /srv/important /tmp/bkp
+echo "Главный отчёт (версия 1) — Студент И.И. 9САД-2.24" > /srv/important/report.txt
+dd if=/dev/urandom of=/srv/important/base_blob.bin bs=1M count=5 status=none
+
+tar -czpf /tmp/bkp/full.tar.gz -g /tmp/bkp/full.snar /srv/important
+tar -tzf /tmp/bkp/full.tar.gz > /tmp/bkp/full_manifest.txt
+cp /tmp/bkp/full.snar /tmp/bkp/inc.snar
+cp /tmp/bkp/full.snar /tmp/bkp/diff.snar
+
+ssh root@192.168.10.20 "mkdir -p /srv/backups"
+scp /tmp/bkp/full.tar.gz /tmp/bkp/full_manifest.txt root@192.168.10.20:/srv/backups/
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [SERVER 1] Изменения, inc1, inc2 и diff
+echo "Изменение 1 (понедельник)" >> /srv/important/report.txt
+dd if=/dev/urandom of=/srv/important/day1.bin bs=1M count=2 status=none
+tar -czpf /tmp/bkp/inc1.tar.gz -g /tmp/bkp/inc.snar /srv/important
+
+echo "Изменение 2 (вторник)" >> /srv/important/report.txt
+dd if=/dev/urandom of=/srv/important/day2.bin bs=1M count=1 status=none
+tar -czpf /tmp/bkp/inc2.tar.gz -g /tmp/bkp/inc.snar /srv/important
+
+cp /tmp/bkp/diff.snar /tmp/bkp/diff_run.snar
+tar -czpf /tmp/bkp/diff.tar.gz -g /tmp/bkp/diff_run.snar /srv/important
+scp /tmp/bkp/inc1.tar.gz /tmp/bkp/inc2.tar.gz /tmp/bkp/diff.tar.gz root@192.168.10.20:/srv/backups/
+
+# [SERVER 2] Сравнение и восстановление:
+ls -lh /srv/backups/*.tar.gz
+mkdir -p /tmp/restore_inc /tmp/restore_diff
+tar -xzpGf /srv/backups/full.tar.gz -C /tmp/restore_inc
+tar -xzpGf /srv/backups/inc1.tar.gz -C /tmp/restore_inc
+tar -xzpGf /srv/backups/inc2.tar.gz -C /tmp/restore_inc
+
+tar -xzpGf /srv/backups/full.tar.gz -C /tmp/restore_diff
+tar -xzpGf /srv/backups/diff.tar.gz -C /tmp/restore_diff
+diff -rq /tmp/restore_inc /tmp/restore_diff
+EOF
+        echo "Защита: Инкрементальная копия минимальна по размеру, но требует всю цепочку (Full->Inc1->Inc2). Дифференциальная крупнее, но восстанавливается за 2 шага (Full + Diff)."
+      fi
+      ;;
+
+    22)
+      echo "--- ЗАДАНИЕ 22: Аварийное восстановление с 2-го узла и оценка RPO/RTO ---"
+      echo "Узлы: App-server (.10), Backup-server (.20), Client (.30)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [APP-SERVER 192.168.10.10]
+apt update && apt install -y nginx php-fpm php-mysql mariadb-server rsync
+systemctl enable --now mariadb nginx
+
+mariadb << 'SQL'
+CREATE DATABASE notesdb;
+CREATE USER 'notes'@'localhost' IDENTIFIED BY 'Notes123!';
+GRANT ALL ON notesdb.* TO 'notes'@'localhost';
+USE notesdb;
+CREATE TABLE records (id INT AUTO_INCREMENT PRIMARY KEY, author VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+INSERT INTO records (author) VALUES ('Студент И.И. 9САД-2.24');
+SQL
+
+mkdir -p /var/www/notes
+cat << 'PHP' > /var/www/notes/index.php
+<?php
+$pdo = new PDO('mysql:host=localhost;dbname=notesdb;charset=utf8mb4', 'notes', 'Notes123!');
+echo "<h1>Учётные записи</h1><ul>";
+foreach ($pdo->query('SELECT id, author, created_at FROM records') as $r) {
+  echo "<li>{$r['id']}: {$r['author']} ({$r['created_at']})</li>";
+}
+echo "</ul>";
+PHP
+
+SOCK=$(ls /run/php/php*-fpm.sock | head -n1)
+cat << CFG > /etc/nginx/sites-available/notes
+server {
+    listen 80 default_server;
+    root /var/www/notes;
+    index index.php;
+    location ~ \.php$ {
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:$SOCK;
+    }
+}
+CFG
+rm -f /etc/nginx/sites-enabled/default
+ln -sf /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes
+nginx -t && systemctl reload nginx
+
+# Резервное копирование на BACKUP-SERVER (192.168.10.20):
+mkdir -p /tmp/bkp
+mysqldump --single-transaction --databases notesdb > /tmp/bkp/notesdb.sql
+tar -czpf /tmp/bkp/app_files.tar.gz /var/www/notes /etc/nginx/sites-available/notes
+ssh root@192.168.10.20 "mkdir -p /srv/backups/app1"
+rsync -avz /tmp/bkp/ root@192.168.10.20:/srv/backups/app1/
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [APP-SERVER] Моделирование аварии:
+rm -rf /var/www/notes /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes /tmp/bkp
+mariadb -e "DROP DATABASE notesdb;"
+systemctl reload nginx
+
+# Восстановление с замером RTO:
+START_TS=$(date +%s)
+mkdir -p /tmp/restore
+rsync -avz root@192.168.10.20:/srv/backups/app1/ /tmp/restore/
+tar -xzpf /tmp/restore/app_files.tar.gz -C /
+ln -sf /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes
+mariadb < /tmp/restore/notesdb.sql
+nginx -t && systemctl reload nginx
+END_TS=$(date +%s)
+echo "Фактическое время восстановления (RTO): $((END_TS - START_TS)) сек."
+
+# Проверка с клиента: curl -s http://192.168.10.10
+EOF
+        echo "Защита: RPO — допустимая потеря данных по времени (зависит от частоты бэкапов); RTO — допустимое время простоя до полного восстановления."
+      fi
+      ;;
+
+    23)
+      echo "--- ЗАДАНИЕ 23: Мониторинг (Prometheus + Grafana), 2-й узел, алерт и нагрузка ---"
+      echo "Узлы: Mon-server (192.168.10.10), Target-node2 (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [MON-SERVER 192.168.10.10]
+apt update && apt install -y prometheus prometheus-node-exporter stress-ng curl gnupg
+systemctl enable --now prometheus prometheus-node-exporter
+
+mkdir -p /etc/apt/keyrings
+curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor -o /etc/apt/keyrings/grafana.gpg
+echo "deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main" > /etc/apt/sources.list.d/grafana.list
+apt update && apt install -y grafana
+systemctl enable --now grafana-server
+
+# [TARGET-NODE2 192.168.10.20]
+apt update && apt install -y prometheus-node-exporter stress-ng
+systemctl enable --now prometheus-node-exporter
+curl -s http://localhost:9100/metrics | head -n 10
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [MON-SERVER] Правило алерта и конфиг Prometheus
+cat << 'CFG' > /etc/prometheus/alerts.yml
+groups:
+  - name: host_alerts
+    rules:
+      - alert: HighCpuLoad
+        expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100) > 80
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Высокая загрузка CPU на {{ $labels.instance }}"
+CFG
+
+cat << 'CFG' > /etc/prometheus/prometheus.yml
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: 'debian_nodes'
+    static_configs:
+      - targets: ['127.0.0.1:9100', '192.168.10.20:9100']
+CFG
+
+promtool check config /etc/prometheus/prometheus.yml
+promtool check rules /etc/prometheus/alerts.yml
+systemctl restart prometheus
+
+# [TARGET-NODE2] Нагрузка CPU 90 сек:
+stress-ng --cpu $(nproc) --timeout 90s --metrics-brief
+
+# [MON-SERVER] Проверка целей и алертов:
+curl -s http://localhost:9090/api/v1/targets | grep -E "192.168.10.20|health"
+curl -s http://localhost:9090/api/v1/alerts
+EOF
+        echo "Защита: Выдержка for: 1m отсекает кратковременные пики; если превышение держится дольше окна for (PENDING -> FIRING), это устойчивая проблема."
+      fi
+      ;;
+
+    24)
+      echo "--- ЗАДАНИЕ 24: Мониторинг трафика (tcpdump, iftop/nload) и разбор сбоя ---"
       echo "Узлы: Server (192.168.10.10), Client (192.168.10.20)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
@@ -2028,196 +1913,66 @@ EOF
       fi
       ;;
 
-    27)
-      echo "--- ЗАДАНИЕ 27: Samba AD (college.test), OU students, SSSD и шара ---"
-      echo "Узлы: DC (192.168.10.10, dc1.college.test), Client (192.168.10.20, cli1.college.test)"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-# [DC 192.168.10.10]
-hostnamectl set-hostname dc1.college.test
-echo "192.168.10.10 dc1.college.test dc1" >> /etc/hosts
-DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba krb5-user winbind smbclient dnsutils acl
-systemctl stop smbd nmbd winbind || true
-systemctl disable smbd nmbd winbind || true
-rm -f /etc/samba/smb.conf
-
-samba-tool domain provision --use-rfc2307 --realm=COLLEGE.TEST --domain=COLLEGE --server-role=dc --dns-backend=SAMBA_INTERNAL --adminpass='AdminPass123!'
-cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
-systemctl unmask samba-ad-dc && systemctl enable --now samba-ad-dc
-
-nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search college.test ipv4.ignore-auto-dns yes
-nmcli con up "Wired connection 1"
-
-samba-tool ou create "OU=students"
-samba-tool group add lab_9sad224 --groupou="OU=students"
-samba-tool user create student1 'StudPass123!' --userou="OU=students" --given-name="Ivan" --surname="Student"
-samba-tool user create outsider1 'OutPass123!' --userou="OU=students"
-samba-tool group addmembers lab_9sad224 student1
-
-# [КЛИЕНТ 192.168.10.20]
-nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search college.test ipv4.ignore-auto-dns yes
-nmcli con up "Wired connection 1"
-apt update && apt install -y dnsutils
-dig SRV _ldap._tcp.college.test +short
-dig SRV _kerberos._udp.college.test +short
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [DC] Общий ресурс для lab_9sad224
-mkdir -p /srv/lab_9sad224 && chmod 2770 /srv/lab_9sad224
-cat << 'CFG' >> /etc/samba/smb.conf
-
-[lab_9sad224]
-    path = /srv/lab_9sad224
-    read only = no
-    valid users = @"COLLEGE\lab_9sad224"
-    create mask = 0660
-    directory mask = 0770
-CFG
-systemctl restart samba-ad-dc
-
-# [КЛИЕНТ 192.168.10.20] Ввод в домен через realmd + SSSD
-hostnamectl set-hostname cli1.college.test
-DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
-echo "server 192.168.10.10 iburst" >> /etc/chrony/chrony.conf
-systemctl restart chrony
-
-realm discover college.test
-echo 'AdminPass123!' | realm join --user=Administrator college.test
-pam-auth-update --enable mkhomedir
-
-# Проверка:
-id student1@college.test
-smbclient //dc1.college.test/lab_9sad224 -U 'COLLEGE\student1%StudPass123!' -c "ls"
-smbclient //dc1.college.test/lab_9sad224 -U 'COLLEGE\outsider1%OutPass123!' -c "ls"
-journalctl -u sssd -n 25 --no-pager
-EOF
-        echo "Защита: SSSD кэширует доменные учётные записи и использует DNS SRV + Kerberos/LDAP. Доступ к ресурсу ограничивает директива valid users."
-      fi
-      ;;
-
-    28)
-      echo "--- ЗАДАНИЕ 28: Moodle на Debian 13 (MariaDB, Apache + PHP) ---"
+    25)
+      echo "--- ЗАДАНИЕ 25: SSH по ключам и защита от перебора через Fail2ban ---"
       echo "Узлы: Server (192.168.10.10), Client (192.168.10.20)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 # [СЕРВЕР 192.168.10.10]
-apt update && apt install -y mariadb-server apache2 libapache2-mod-php php php-mysql php-curl php-gd php-intl php-mbstring php-xml php-zip php-cli php-soap php-opcache git unzip
-systemctl enable --now mariadb apache2
-
-mariadb << 'SQL'
-CREATE DATABASE moodle DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'moodleuser'@'localhost' IDENTIFIED BY 'MoodlePass123!';
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, CREATE TEMPORARY TABLES, DROP, INDEX, ALTER ON moodle.* TO 'moodleuser'@'localhost';
-FLUSH PRIVILEGES;
-SQL
-mariadb -u moodleuser -pMoodlePass123! moodle -e "SHOW TABLES; SELECT CURRENT_USER();"
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [СЕРВЕР] Настройка PHP, распаковка Moodle и VirtualHost
-PHP_INI=$(php -r "echo php_ini_loaded_file();" | sed 's|/cli/|/apache2/|')
-sed -i 's/^;*max_input_vars.*/max_input_vars = 5000/' "$PHP_INI"
-
-# git clone -b MOODLE_405_STABLE --depth 1 https://github.com/moodle/moodle.git /var/www/html/moodle
-mkdir -p /var/moodledata
-chown -R www-data:www-data /var/www/html/moodle /var/moodledata
-chmod 750 /var/moodledata
-
-cat << 'CFG' > /etc/apache2/sites-available/moodle.conf
-<VirtualHost *:80>
-    DocumentRoot /var/www/html/moodle
-    <Directory /var/www/html/moodle>
-        AllowOverride All
-        Require all granted
-    </Directory>
-    ErrorLog ${APACHE_LOG_DIR}/moodle_error.log
-    CustomLog ${APACHE_LOG_DIR}/moodle_access.log combined
-</VirtualHost>
-CFG
-
-a2dissite 000-default.conf && a2ensite moodle.conf
-apache2ctl configtest && systemctl reload apache2
-
-# После завершения мастера в браузере (http://192.168.10.10) и создания курса:
-systemctl restart mariadb apache2
-systemctl is-active mariadb apache2
-mariadb -u moodleuser -pMoodlePass123! moodle -e "SELECT id, fullname FROM mdl_course;"
-EOF
-        echo "Защита: Каталог /var/moodledata выносится за пределы DocumentRoot для безопасности; параметр max_input_vars >= 5000 обязателен для форм Moodle."
-      fi
-      ;;
-
-    29)
-      echo "--- ЗАДАНИЕ 29: Apache2 (VirtualHost, access.log и error.log) ---"
-      echo "Узлы: Web-server (192.168.10.10), Client (192.168.10.20)"
-      echo ""
-      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
-      cat << 'EOF'
-# [СЕРВЕР 192.168.10.10]
-apt update && apt install -y apache2
-mkdir -p /var/www/site1 /var/www/site2
-cat << 'HTML' > /var/www/site1/index.html
-<!DOCTYPE html><html lang="ru"><meta charset="utf-8">
-<body><h1>Сайт №1 — Первый виртуальный хост</h1></body></html>
-HTML
-cat << 'HTML' > /var/www/site2/index.html
-<!DOCTYPE html><html lang="ru"><meta charset="utf-8">
-<body><h1>Сайт №2 — Второй виртуальный хост</h1></body></html>
-HTML
-chown -R www-data:www-data /var/www/site1 /var/www/site2
-EOF
-      if [[ "$mode" == "2" ]]; then
-        echo ""
-        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
-        cat << 'EOF'
-# [СЕРВЕР] Два VirtualHost с отдельными журналами
-cat << 'CFG' > /etc/apache2/sites-available/site1.lab.conf
-<VirtualHost *:80>
-    ServerName site1.lab
-    DocumentRoot /var/www/site1
-    ErrorLog ${APACHE_LOG_DIR}/site1_error.log
-    CustomLog ${APACHE_LOG_DIR}/site1_access.log combined
-</VirtualHost>
-CFG
-
-cat << 'CFG' > /etc/apache2/sites-available/site2.lab.conf
-<VirtualHost *:80>
-    ServerName site2.lab
-    DocumentRoot /var/www/site2
-    ErrorLog ${APACHE_LOG_DIR}/site2_error.log
-    CustomLog ${APACHE_LOG_DIR}/site2_access.log combined
-</VirtualHost>
-CFG
-
-a2dissite 000-default.conf
-a2ensite site1.lab.conf site2.lab.conf
-apache2ctl configtest && apache2ctl -S
-systemctl reload apache2
+apt update && apt install -y openssh-server fail2ban
+useradd -m -s /bin/bash user1
+useradd -m -s /bin/bash testfail
+echo "user1:Pass123!" | chpasswd
+echo "testfail:Secret999!" | chpasswd
+systemctl enable --now ssh
 
 # [КЛИЕНТ 192.168.10.20]
-echo "192.168.10.10 site1.lab site2.lab" >> /etc/hosts
-curl -s http://site1.lab
-curl -s http://site2.lab
-curl -I http://site2.lab/missing_page
-
-# [СЕРВЕР] Журналы:
-tail -n 10 /var/log/apache2/site1_access.log
-tail -n 10 /var/log/apache2/site2_access.log
-tail -n 15 /var/log/apache2/site2_error.log /var/log/apache2/error.log
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+ssh-copy-id user1@192.168.10.10
+ssh user1@192.168.10.10 "whoami"
+ssh -o PubkeyAuthentication=no testfail@192.168.10.10
 EOF
-        echo "Защита: При name-based VirtualHost Apache выбирает сайт по заголовку Host (ServerName). access.log пишет HTTP-запросы (200/404), error.log — ошибки сервера."
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [СЕРВЕР] Настройка Fail2ban с backend = systemd
+cat << 'CFG' > /etc/fail2ban/jail.local
+[DEFAULT]
+bantime = 5m
+findtime = 10m
+maxretry = 3
+backend = systemd
+banaction = nftables-multiport
+
+[sshd]
+enabled = true
+port = ssh
+filter = sshd
+CFG
+
+systemctl enable --now fail2ban
+systemctl restart fail2ban
+fail2ban-client status sshd
+
+# [КЛИЕНТ] 4 неудачных попытки:
+for i in 1 2 3 4; do
+  ssh -o PubkeyAuthentication=no -o ConnectTimeout=3 testfail@192.168.10.10 || true
+done
+
+# [СЕРВЕР] Проверка бана и разблокировка:
+fail2ban-client status sshd
+nft list table inet f2b-table
+tail -n 30 /var/log/fail2ban.log
+# Разбан: fail2ban-client set sshd unbanip 192.168.10.20
+EOF
+        echo "Защита: В Debian 13 события SSH пишутся в systemd-journald, поэтому в jail.local необходим backend = systemd; бан применяется в nftables."
       fi
       ;;
 
-    30)
-      echo "--- ЗАДАНИЕ 30: Синхронизация времени chrony (сервер, клиент, allow и обрыв) ---"
+    26)
+      echo "--- ЗАДАНИЕ 26: Синхронизация времени chrony (сервер, клиент, allow и обрыв) ---"
       echo "Узлы: NTP-server (192.168.10.10), Client (192.168.10.20)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
@@ -2272,45 +2027,309 @@ EOF
       fi
       ;;
 
+    27)
+      echo "--- ЗАДАНИЕ 27: Периодический отчёт о веб-службе и автовосстановление ---"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+apt update && apt install -y nginx
+systemctl enable --now nginx
+
+cat << 'SCRIPT' > /usr/local/bin/check_web.sh
+#!/bin/bash
+LOG="/var/log/web_status.log"
+TS=$(date '+%Y-%m-%d %H:%M:%S')
+if systemctl is-active --quiet nginx; then
+  echo "$TS | nginx: ACTIVE" >> "$LOG"
+else
+  echo "$TS | nginx: INACTIVE -> attempting restart" >> "$LOG"
+  logger -t web-watchdog -p daemon.warning "nginx stopped, restarting..."
+  systemctl start nginx
+  if systemctl is-active --quiet nginx; then
+    echo "$TS | nginx: RECOVERED" >> "$LOG"
+    logger -t web-watchdog -p daemon.notice "nginx recovered successfully"
+  else
+    echo "$TS | nginx: RECOVERY FAILED" >> "$LOG"
+    logger -t web-watchdog -p daemon.err "nginx recovery failed"
+  fi
+fi
+SCRIPT
+chmod +x /usr/local/bin/check_web.sh
+/usr/local/bin/check_web.sh
+cat /var/log/web_status.log
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+cat << 'CFG' > /etc/systemd/system/web-check.service
+[Unit]
+Description=Check and auto-recover Nginx web service
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/check_web.sh
+CFG
+
+cat << 'CFG' > /etc/systemd/system/web-check.timer
+[Unit]
+Description=Run web-check.service every minute
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=1min
+AccuracySec=5s
+Unit=web-check.service
+
+[Install]
+WantedBy=timers.target
+CFG
+
+systemctl daemon-reload
+systemctl enable --now web-check.timer
+systemctl list-timers --all | grep web-check
+
+# Моделирование отказа и проверка восстановления:
+systemctl stop nginx
+systemctl is-active nginx
+sleep 65
+systemctl is-active nginx
+cat /var/log/web_status.log
+journalctl -u web-check.service -n 20 --no-pager
+journalctl -t web-watchdog -n 20 --no-pager
+EOF
+        echo "Защита: systemd timer запускает oneshot-сервис каждую минуту и логирует все запуски и коды возврата в journalctl."
+      fi
+      ;;
+
+    28)
+      echo "--- ЗАДАНИЕ 28: Туннели GRE и IP-in-IP (MTU, overhead, tcpdump) ---"
+      echo "Узлы: Node1 (172.16.0.1), Node2 (172.16.0.2)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [ОБА УЗЛА]
+apt update && apt install -y iproute2 tcpdump
+modprobe ip_gre
+modprobe ipip
+
+# [NODE 1] GRE
+ip tunnel add gre1 mode gre local 172.16.0.1 remote 172.16.0.2 ttl 64
+ip addr add 10.10.10.1/30 dev gre1
+ip link set gre1 up
+
+# [NODE 2] GRE
+ip tunnel add gre1 mode gre local 172.16.0.2 remote 172.16.0.1 ttl 64
+ip addr add 10.10.10.2/30 dev gre1
+ip link set gre1 up
+
+# Проверка:
+ip -d link show gre1 && ip addr show gre1
+ping -c 4 10.10.10.2
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [NODE 1] IP-in-IP
+ip tunnel add ipip1 mode ipip local 172.16.0.1 remote 172.16.0.2 ttl 64
+ip addr add 10.20.20.1/30 dev ipip1
+ip link set ipip1 up
+
+# [NODE 2] IP-in-IP
+ip tunnel add ipip1 mode ipip local 172.16.0.2 remote 172.16.0.1 ttl 64
+ip addr add 10.20.20.2/30 dev ipip1
+ip link set ipip1 up
+
+# Сравнение MTU и DF-тест:
+ip link show gre1 | grep mtu
+ip link show ipip1 | grep mtu
+ping -M do -s 1448 -c 2 10.10.10.2
+ping -M do -s 1452 -c 2 10.20.20.2
+
+# Захват пакетов:
+tcpdump -i ens3 -n -v 'proto 47 or proto 4' -c 10
+EOF
+        echo "Защита: IP-in-IP имеет overhead 20 байт (MTU 1480), но носит только IPv4 unicast. GRE — 24 байта (MTU 1476), но поддерживает multicast (OSPF) и IPv6."
+      fi
+      ;;
+
+    29)
+      echo "--- ЗАДАНИЕ 29: Samba AD (college.test), OU students, SSSD и шара ---"
+      echo "Узлы: DC (192.168.10.10, dc1.college.test), Client (192.168.10.20, cli1.college.test)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [DC 192.168.10.10]
+hostnamectl set-hostname dc1.college.test
+echo "192.168.10.10 dc1.college.test dc1" >> /etc/hosts
+DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba krb5-user winbind smbclient dnsutils acl
+systemctl stop smbd nmbd winbind || true
+systemctl disable smbd nmbd winbind || true
+rm -f /etc/samba/smb.conf
+
+samba-tool domain provision --use-rfc2307 --realm=COLLEGE.TEST --domain=COLLEGE --server-role=dc --dns-backend=SAMBA_INTERNAL --adminpass='AdminPass123!'
+cp /var/lib/samba/private/krb5.conf /etc/krb5.conf
+systemctl unmask samba-ad-dc && systemctl enable --now samba-ad-dc
+
+nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search college.test ipv4.ignore-auto-dns yes
+nmcli con up "Wired connection 1"
+
+samba-tool ou create "OU=students"
+samba-tool group add lab_9sad224 --groupou="OU=students"
+samba-tool user create student1 'StudPass123!' --userou="OU=students" --given-name="Студент" --surname="И.И. 9САД-2.24" --description="Студент И.И. 9САД-2.24"
+samba-tool user create outsider1 'OutPass123!' --userou="OU=students"
+samba-tool group addmembers lab_9sad224 student1
+
+# [КЛИЕНТ 192.168.10.20]
+nmcli con mod "Wired connection 1" ipv4.dns 192.168.10.10 ipv4.dns-search college.test ipv4.ignore-auto-dns yes
+nmcli con up "Wired connection 1"
+apt update && apt install -y dnsutils
+dig SRV _ldap._tcp.college.test +short
+dig SRV _kerberos._udp.college.test +short
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [DC] Общий ресурс для lab_9sad224
+mkdir -p /srv/lab_9sad224 && chmod 2770 /srv/lab_9sad224
+cat << 'CFG' >> /etc/samba/smb.conf
+
+[lab_9sad224]
+    path = /srv/lab_9sad224
+    read only = no
+    valid users = @"COLLEGE\lab_9sad224"
+    create mask = 0660
+    directory mask = 0770
+CFG
+systemctl restart samba-ad-dc
+
+# [КЛИЕНТ 192.168.10.20] Ввод в домен через realmd + SSSD
+hostnamectl set-hostname cli1.college.test
+DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
+echo "server 192.168.10.10 iburst" >> /etc/chrony/chrony.conf
+systemctl restart chrony
+
+realm discover college.test
+echo 'AdminPass123!' | realm join --user=Administrator college.test
+pam-auth-update --enable mkhomedir
+
+# Проверка:
+id student1@college.test
+smbclient //dc1.college.test/lab_9sad224 -U 'COLLEGE\student1%StudPass123!' -c "ls"
+smbclient //dc1.college.test/lab_9sad224 -U 'COLLEGE\outsider1%OutPass123!' -c "ls"
+journalctl -u sssd -n 25 --no-pager
+EOF
+        echo "Защита: SSSD кэширует доменные учётные записи и использует DNS SRV + Kerberos/LDAP. Доступ к ресурсу ограничивает директива valid users."
+      fi
+      ;;
+
+    30)
+      echo "--- ЗАДАНИЕ 30: Веб-служба, обновление через Ansible, журнал APT и откат ---"
+      echo "Узлы: Control (192.168.10.10), Web-server (192.168.10.20)"
+      echo ""
+      echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
+      cat << 'EOF'
+# [WEB-SERVER 192.168.10.20]
+apt update && apt install -y nginx openssh-server
+echo "<h1>Веб-сервер — Студент И.И. 9САД-2.24</h1>" > /var/www/html/index.html
+systemctl enable --now nginx
+dpkg -l nginx | awk '/^ii/ {print $2, $3}' > ~/nginx_version_before.txt
+cat ~/nginx_version_before.txt
+
+# [CONTROL 192.168.10.10]
+curl -s http://192.168.10.20
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+ssh-copy-id root@192.168.10.20
+EOF
+      if [[ "$mode" == "2" ]]; then
+        echo ""
+        echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
+        cat << 'EOF'
+# [CONTROL 192.168.10.10]
+apt update && apt install -y ansible
+mkdir -p ~/ansible-upd && cd ~/ansible-upd
+
+cat << 'CFG' > inventory.ini
+[webservers]
+web1 ansible_host=192.168.10.20 ansible_user=root
+CFG
+ansible -i inventory.ini webservers -m ping
+
+cat << 'CFG' > update_web.yml
+---
+- name: Update packages and verify web service
+  hosts: webservers
+  become: true
+  tasks:
+    - name: Update apt cache and upgrade packages
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: safe
+
+    - name: Ensure nginx is running
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+    - name: Verify HTTP response
+      ansible.builtin.uri:
+        url: http://127.0.0.1/
+        status_code: 200
+CFG
+
+ansible-playbook -i inventory.ini update_web.yml
+
+# [WEB-SERVER] Проверка журналов APT:
+dpkg -l nginx
+tail -n 30 /var/log/apt/history.log
+tail -n 30 /var/log/dpkg.log
+EOF
+        echo "Защита: Откат: 1) найти старую версию в /var/log/apt/history.log; 2) apt-cache policy <пакет>; 3) apt install <пакет>=<версия> --allow-downgrades; 4) рестарт и проверка HTTP 200."
+      fi
+      ;;
+
     *)
       echo "Неверный номер задания. Введите число от 1 до 30."
       ;;
   esac
 }
 
-
 list_theory() {
   cat << 'EOF'
-T01. Сравнение cron и systemd timers (запуск, контроль, логи)
-T02. Обработка HTTP-запроса, VirtualHost и журналы Apache
-T03. Компоненты CUPS и путь задания печати до устройства
-T04. Пакеты Debian (dpkg/apt), репозитории и проверка служб до обновления
-T05. Ansible: inventory, playbook, модули и идемпотентность
-T06. Docker Compose: сеть, именованный том и healthcheck
-T07. Архитектура Moodle: веб-сервер, PHP и MariaDB при входе
-T08. Журналы SSH и защита от перебора через Fail2ban
-T09. Структура каталога LDAP (DN, OU), ACL и репликация (syncrepl)
-T10. Stateful firewall (conntrack) и политика Default Drop
-T11. Модель AAA в RADIUS: роли сервера, клиента (NAS) и источника учёток
-T12. Сравнение Debian Stable и Ubuntu Server LTS
-T13. NAP vs IPsec: защита трафика, транспортный и туннельный режимы
-T14. Дисковая квота: soft/hard лимиты, пользовательская и групповая квоты
-T15. POSIX ACL vs стандартные права UGO: наследование (-d) и маска
-T16. Иерархия DNS, авторитетный/рекурсивный сервер, записи A/CNAME/MX/PTR
-T17. Мониторинг сервера: CPU, память, диск и load average
-T18. Сравнение GRE и IP-in-IP: инкапсуляция, трафик, overhead, ограничения
-T19. DHCP: порядок выдачи DORA, пул, аренда и резервирование по MAC
-T20. Сравнение NFS и Samba: протоколы, клиенты и управление доступом
-T21. Полная, инкрементальная и дифференциальная резервные копии
-T22. NTP и chrony: источник времени и последствия рассинхронизации
-T23. Учётные записи Linux (user/group/system) и принцип мин. привилегий
-T24. MariaDB vs MySQL: целостность данных и транзакции (ACID)
-T25. Контроллер домена Samba AD: взаимодействие DNS, Kerberos и LDAP
-T26. TLS-сертификат, цепочка доверия, HTTPS; прямой vs обратный прокси
-T27. RPO и RTO, правило 3-2-1 и проверка бэкапа восстановлением
-T28. Мониторинг сети: SNMP, NetFlow/sFlow и захват пакетов (tcpdump)
-T29. Docker: образ vs контейнер, слои образа, сеть и том (volume)
-T30. Kubernetes: Pod, Deployment, Service и связь реплик с доступностью
+T01. Структура каталога LDAP (DN, OU), ACL и репликация (syncrepl)
+T02. Docker Compose: сеть, именованный том и healthcheck
+T03. Мониторинг сети: SNMP, NetFlow/sFlow и захват пакетов (tcpdump)
+T04. Компоненты CUPS и путь задания печати до устройства
+T05. Журналы SSH и защита от перебора через Fail2ban
+T06. Учётные записи Linux (user/group/system) и принцип мин. привилегий
+T07. Ansible: inventory, playbook, модули и идемпотентность
+T08. DHCP: порядок выдачи DORA, пул, аренда и резервирование по MAC
+T09. Docker: образ vs контейнер, слои образа, сеть и том (volume)
+T10. NAP vs IPsec: защита трафика, транспортный и туннельный режимы
+T11. Сравнение NFS и Samba: протоколы, клиенты и управление доступом
+T12. Пакеты Debian (dpkg/apt), репозитории и проверка служб до обновления
+T13. Дисковая квота: soft/hard лимиты, пользовательская и групповая квоты
+T14. Обработка HTTP-запроса, VirtualHost и журналы Apache
+T15. NTP и chrony: источник времени и последствия рассинхронизации
+T16. Модель AAA в RADIUS: роли сервера, клиента (NAS) и источника учёток
+T17. TLS-сертификат, цепочка доверия, HTTPS; прямой vs обратный прокси
+T18. Полная, инкрементальная и дифференциальная резервные копии
+T19. Kubernetes: Pod, Deployment, Service и связь реплик с доступностью
+T20. Архитектура Moodle: веб-сервер, PHP и MariaDB при входе
+T21. MariaDB vs MySQL: целостность данных и транзакции (ACID)
+T22. Stateful firewall (conntrack) и политика Default Drop
+T23. POSIX ACL vs стандартные права UGO: наследование (-d) и маска
+T24. Мониторинг сервера: CPU, память, диск и load average
+T25. Сравнение GRE и IP-in-IP: инкапсуляция, трафик, overhead, ограничения
+T26. Иерархия DNS, авторитетный/рекурсивный сервер, записи A/CNAME/MX/PTR
+T27. Сравнение Debian Stable и Ubuntu Server LTS
+T28. RPO и RTO, правило 3-2-1 и проверка бэкапа восстановлением
+T29. Контроллер домена Samba AD: взаимодействие DNS, Kerberos и LDAP
+T30. Сравнение cron и systemd timers (запуск, контроль, логи)
 EOF
 }
 
@@ -2319,78 +2338,7 @@ show_theory() {
   case "$num" in
     1)
       cat << 'EOF'
-=== ТЕОРИЯ 01: Сравните cron и systemd timers. Как устроены периодический запуск задачи, контроль её результата и журналирование? ===
-
-• cron: классический планировщик с расписанием в crontab (мин час день месяц день_недели). Простой, но не знает о зависимостях служб, не ограничивает ресурсы и при сбое шлёт вывод на локальную почту или в файл перенаправления.
-• systemd timers: пара юнитов *.timer (расписание OnCalendar / OnBootSec / Persistent=true — догон пропущенного запуска) + *.service (сама задача).
-• Контроль и логи: у systemd статус виден через systemctl status / list-timers, вывод и коды возврата автоматически пишутся в journalctl -u имя.service; у cron события запуска идут в /var/log/syslog или journalctl -u cron, а вывод скрипта нужно логировать вручную.
-EOF
-      ;;
-    2)
-      cat << 'EOF'
-=== ТЕОРИЯ 02: Как веб-сервер обрабатывает HTTP-запрос и выбирает виртуальный хост? Назовите основные журналы Apache и их назначение. ===
-
-• Обработка запроса: клиент устанавливает TCP-соединение (80/443), отправляет HTTP-запрос с методом (GET/POST), URI и заголовком Host. Веб-сервер сопоставляет IP/порт и заголовок Host с блоками <VirtualHost> (директивы ServerName / ServerAlias); если совпадения нет, отдаёт первый (дефолтный) хост.
-• Журналы Apache (/var/log/apache2/):
-  - access.log — все входящие запросы (IP клиента, время, URL, код ответа 200/404/500, объём);
-  - error.log — ошибки конфигурации, сбои PHP/модулей и диагностика запуска службы.
-EOF
-      ;;
-    3)
-      cat << 'EOF'
-=== ТЕОРИЯ 03: Опишите основные компоненты CUPS и путь задания печати от клиентского приложения до очереди и устройства. ===
-
-• Компоненты CUPS: планировщик cupsd (принимает задания по протоколу IPP, порт 631/TCP), конфиги (cupsd.conf, printers.conf), фильтры преобразования (в PostScript/PDF/растр по PPD-описанию принтера), бэкенды отправки (USB, IPP, LPD, Socket, cups-pdf) и каталог спула /var/spool/cups.
-• Путь задания: приложение отправляет документ в cupsd -> задание ставится в очередь спула -> фильтры готовят формат под конкретный принтер -> бэкенд передаёт поток на устройство (или в виртуальный PDF-файл) -> статус фиксируется в /var/log/cups/page_log и error_log.
-EOF
-      ;;
-    4)
-      cat << 'EOF'
-=== ТЕОРИЯ 04: Опишите управление пакетами Debian: репозитории, зависимости и обновления безопасности. Почему перед обновлением сервера проверяют состояние служб? ===
-
-• Пакеты и репозитории: dpkg ставит отдельные .deb, а apt автоматически разрешает зависимости, скачивая пакеты из репозиториев (/etc/apt/sources.list и sources.list.d/). Отдельный репозиторий debian-security поставляет критические патчи безопасности.
-• Проверка служб до обновления: чтобы зафиксировать исходную точку (какие сервисы реально работали и какие порты слушали) и отличить старую поломку от сбоя, вызванного самим обновлением (перезапуск демонов, изменение конфигов).
-EOF
-      ;;
-    5)
-      cat << 'EOF'
-=== ТЕОРИЯ 05: Объясните назначение inventory, playbook и модулей Ansible. Что означает идемпотентность при повторном запуске? ===
-
-• Inventory: файл со списком управляемых серверов, их группами ([web], [firewall_servers]) и переменными подключения.
-• Playbook: YAML-сценарий, декларативно описывающий желаемое состояние узлов (список задач, обработчиков handlers и переменных).
-• Модули: исполняемые единицы (apt, copy, template, service), которые выполняют конкретное действие на целевом узле по SSH без агента.
-• Идемпотентность: повторный запуск того же playbook без изменения условий ничего не меняет (changed=0) и не перезапускает службы впустую — система уже в нужном состоянии.
-EOF
-      ;;
-    6)
-      cat << 'EOF'
-=== ТЕОРИЯ 06: Как Docker Compose описывает многосервисное приложение? Объясните назначение сети, именованного тома и проверки готовности сервиса. ===
-
-• Docker Compose (compose.yaml): декларативно описывает все контейнеры приложения (services), их образы, переменные окружения, порты, сети и тома в одном файле (запуск одной командой docker compose up -d).
-• Сеть (networks): изолированный мост, внутри которого контейнеры видят друг друга по именам сервисов через встроенный DNS.
-• Именованный том (volumes): постоянное хранилище вне жизненного цикла контейнера (база данных сохраняется при пересоздании контейнера).
-• Проверка готовности (healthcheck): периодическая команда внутри контейнера (например, проверка ответа СУБД), позволяющая запускать зависимое приложение только после реальной готовности базы (condition: service_healthy).
-EOF
-      ;;
-    7)
-      cat << 'EOF'
-=== ТЕОРИЯ 07: Опишите архитектуру Moodle и взаимодействие веб-сервера, PHP-кода и базы данных MariaDB при входе пользователя. ===
-
-• Компоненты: веб-сервер (Apache + mod_php или Nginx + PHP-FPM), каталог кода Moodle (/var/www/moodle), каталог пользовательских файлов moodledata (вне корня сайта) и СУБД MariaDB.
-• Процесс входа: браузер шлёт POST-запрос с логином/паролем -> веб-сервер передаёт его интерпретатору PHP -> код Moodle проверяет хэш пароля в таблице mdl_user в MariaDB -> при успехе создаётся сессия (в БД или moodledata/sessions), браузеру выдаётся cookie MoodleSession и возвращается HTML-страница личного кабинета.
-EOF
-      ;;
-    8)
-      cat << 'EOF'
-=== ТЕОРИЯ 08: Что регистрируют журналы SSH и как Fail2ban использует повторяющиеся ошибки аутентификации для защиты сервера? ===
-
-• Журналы SSH (journalctl -u ssh / /var/log/auth.log): фиксируют все успешные (Accepted publickey/password) и неудачные (Failed password, Invalid user) попытки входа с указанием IP-адреса, порта, пользователя и времени.
-• Работа Fail2ban: служба читает журнал SSH с помощью регулярных выражений (фильтр sshd); если с одного IP за окно findtime набралось maxretry ошибок, jail автоматически добавляет временное правило блокировки этого IP в nftables / iptables на срок bantime.
-EOF
-      ;;
-    9)
-      cat << 'EOF'
-=== ТЕОРИЯ 09: Объясните структуру каталога LDAP: DN, OU, записи пользователей и групп; для чего применяются ACL и репликация каталога. ===
+=== ТЕОРИЯ 01: Объясните структуру каталога LDAP: DN, OU, записи пользователей и групп; для чего применяются ACL и репликация каталога. ===
 
 • Иерархия (DIT): дерево от корня домена (например, dc=college,dc=test), разделённое на организационные единицы OU (ou=students, ou=staff), внутри которых лежат записи пользователей (uid/cn, inetOrgPerson, posixAccount) и групп (posixGroup).
 • DN (Distinguished Name): уникальный полный путь к записи, например uid=ivanov,ou=students,dc=college,dc=test.
@@ -2398,17 +2346,138 @@ EOF
 • Репликация (syncrepl, Provider -> Consumer): автоматическая синхронизация изменений с основного сервера на резервные реплики для отказоустойчивости и распределения нагрузки чтения.
 EOF
       ;;
+    2)
+      cat << 'EOF'
+=== ТЕОРИЯ 02: Как Docker Compose описывает многосервисное приложение? Объясните назначение сети, именованного тома и проверки готовности сервиса. ===
+
+• Docker Compose (compose.yaml): декларативно описывает все контейнеры приложения (services), их образы, переменные окружения, порты, сети и тома в одном файле (запуск одной командой docker compose up -d).
+• Сеть (networks): изолированный мост, внутри которого контейнеры видят друг друга по именам сервисов через встроенный DNS.
+• Именованный том (volumes): постоянное хранилище вне жизненного цикла контейнера (база данных сохраняется при пересоздании контейнера).
+• Проверка готовности (healthcheck): периодическая команда внутри контейнера (например, проверка ответа СУБД), позволяющая запускать зависимое приложение только после реальной готовности базы (condition: service_healthy).
+EOF
+      ;;
+    3)
+      cat << 'EOF'
+=== ТЕОРИЯ 03: Сравните SNMP, анализ потоков NetFlow/sFlow и захват пакетов. Для каких задач применяют каждый способ мониторинга сети? ===
+
+• SNMP: периодический опрос счётчиков (байты, пакеты, ошибки, статус портов) по OID — нужен для постоянной истории и графиков загрузки каналов.
+• Flow-анализ (NetFlow / IPFIX / sFlow): экспорт компактных сводок о потоках (кто с кем, по каким портам и сколько передал) — нужен, чтобы быстро найти источник перегрузки канала без хранения содержимого пакетов.
+• Захват пакетов (tcpdump, Wireshark): полная запись пакетов и заголовков — применяется точечно для глубокой отладки конкретного сбоя протокола (DNS, TLS, TCP-ретрансмиссии), но тяжёлый по диску и чувствительный по безопасности.
+EOF
+      ;;
+    4)
+      cat << 'EOF'
+=== ТЕОРИЯ 04: Опишите основные компоненты CUPS и путь задания печати от клиентского приложения до очереди и устройства. ===
+
+• Компоненты CUPS: планировщик cupsd (принимает задания по протоколу IPP, порт 631/TCP), конфиги (cupsd.conf, printers.conf), фильтры преобразования (в PostScript/PDF/растр по PPD-описанию принтера), бэкенды отправки (USB, IPP, LPD, Socket, cups-pdf) и каталог спула /var/spool/cups.
+• Путь задания: приложение отправляет документ в cupsd -> задание ставится в очередь спула -> фильтры готовят формат под конкретный принтер -> бэкенд передаёт поток на устройство (или в виртуальный PDF-файл) -> статус фиксируется в /var/log/cups/page_log и error_log.
+EOF
+      ;;
+    5)
+      cat << 'EOF'
+=== ТЕОРИЯ 05: Что регистрируют журналы SSH и как Fail2ban использует повторяющиеся ошибки аутентификации для защиты сервера? ===
+
+• Журналы SSH (journalctl -u ssh / /var/log/auth.log): фиксируют все успешные (Accepted publickey/password) и неудачные (Failed password, Invalid user) попытки входа с указанием IP-адреса, порта, пользователя и времени.
+• Работа Fail2ban: служба читает журнал SSH с помощью регулярных выражений (фильтр sshd); если с одного IP за окно findtime набралось maxretry ошибок, jail автоматически добавляет временное правило блокировки этого IP в nftables / iptables на срок bantime.
+EOF
+      ;;
+    6)
+      cat << 'EOF'
+=== ТЕОРИЯ 06: Объясните назначение пользовательских, групповых и служебных учётных записей Linux и принцип наименьших привилегий. ===
+
+• Пользовательские (UID >= 1000): интерактивный вход людей, личный домашний каталог и оболочка (/bin/bash).
+• Групповые (/etc/group): объединяют пользователей для коллективного доступа к общим каталогам и делегирования прав.
+• Служебные / системные (UID < 1000): запускают демоны (www-data, mysql, prometheus); у них запрещён интерактивный вход (/usr/sbin/nologin), чтобы при взломе сервиса злоумышленник не получил shell.
+• Принцип наименьших привилегий: каждый пользователь и процесс получает ровно те права (например, точечное правило в sudoers), которые нужны для его задачи, и не более.
+EOF
+      ;;
+    7)
+      cat << 'EOF'
+=== ТЕОРИЯ 07: Объясните назначение inventory, playbook и модулей Ansible. Что означает идемпотентность при повторном запуске? ===
+
+• Inventory: файл со списком управляемых серверов, их группами ([web], [firewall_servers]) и переменными подключения.
+• Playbook: YAML-сценарий, декларативно описывающий желаемое состояние узлов (список задач, обработчиков handlers и переменных).
+• Модули: исполняемые единицы (apt, copy, template, service), которые выполняют конкретное действие на целевом узле по SSH без агента.
+• Идемпотентность: повторный запуск того же playbook без изменения условий ничего не меняет (changed=0) и не перезапускает службы впустую — система уже в нужном состоянии.
+EOF
+      ;;
+    8)
+      cat << 'EOF'
+=== ТЕОРИЯ 08: Раскройте порядок выдачи адреса DHCP-клиенту, понятия аренды, пула адресов и резервирования по MAC-адресу. ===
+
+• Процесс DORA (UDP 67/68): Discover (широковещательный поиск сервера) -> Offer (предложение IP) -> Request (клиент просит выдать этот IP) -> Ack (подтверждение выдачи с маской, шлюзом и DNS).
+• Пул (range): диапазон динамических IP-адресов, которые сервер раздаёт клиентам.
+• Аренда (lease): срок действия выданного адреса; по истечении 50% времени клиент запрашивает продление (T1).
+• Резервирование по MAC: жёсткая привязка постоянного IP к MAC-адресу устройства (обычно вне динамического пула), чтобы сервер или принтер всегда получал один и тот же адрес.
+EOF
+      ;;
+    9)
+      cat << 'EOF'
+=== ТЕОРИЯ 09: Объясните различие образа и контейнера Docker, назначение слоя образа, сети контейнеров и тома. ===
+
+• Образ (Image) vs Контейнер (Container): образ — неизменяемый шаблон (как «чертёж» с ФС, библиотеками и командой запуска); контейнер — запущенный экземпляр образа с тонким верхним слоем для записи.
+• Слой образа: каждая инструкция в Dockerfile создаёт read-only слой; общие слои кэшируются и переиспользуются между образами, экономя место и ускоряя сборку.
+• Сеть и том: сеть (bridge / пользовательская) обеспечивает связь контейнеров между собой и публикацию портов наружу; том (volume) хранит данные постоянно на хосте независимо от удаления контейнера.
+EOF
+      ;;
     10)
       cat << 'EOF'
-=== ТЕОРИЯ 10: Объясните принцип работы stateful firewall и смысл политики «запрещено всё, что явно не разрешено». ===
+=== ТЕОРИЯ 10: Сравните назначение NAP и IPsec. Объясните, как IPsec защищает трафик и чем отличаются транспортный и туннельный режимы. ===
 
-• Stateful firewall (межсетевой экран с отслеживанием состояния): ведёт таблицу активных соединений (conntrack) со статусами new, established, related, invalid. Ответный трафик уже разрешённых соединений пропускается автоматически, без ручного открытия обратных портов.
-• Политика Default Drop («запрещено всё, что явно не разрешено»): принцип наименьших привилегий — цепочка input по умолчанию отбрасывает весь трафик, а выше прописываются только строго нужные исключения (lo, established/related, SSH с адреса админа, HTTP/HTTPS).
+• NAP (Network Access Policy / политика сетевого доступа): определяет, кому и куда разрешён доступ (фильтрация по ролям/адресам/портам).
+• IPsec: обеспечивает криптографическую защиту самого трафика на уровне L3 (аутентификация IKEv2, целостность и шифрование через протокол ESP).
+• Транспортный режим: шифруется только полезная нагрузка IP-пакета, исходный IP-заголовок остаётся открытым (связь хост-хост).
+• Туннельный режим: шифруется весь исходный IP-пакет целиком и оборачивается в новый внешний IP-заголовок (связь шлюз-шлюз / VPN-туннели между подсетями).
 EOF
       ;;
     11)
       cat << 'EOF'
-=== ТЕОРИЯ 11: Раскройте модель AAA в RADIUS и опишите роли сервера, клиента RADIUS и источника учётных записей. ===
+=== ТЕОРИЯ 11: Сравните NFS и Samba по протоколам, типичным клиентам и способу управления доступом к файловому ресурсу. ===
+
+• NFS (Network File System): нативный протокол для Linux/Unix (TCP/UDP 2049). Доступ управляется списком разрешённых IP/подсетей в /etc/exports + локальными UID/GID и правами POSIX (или Kerberos в NFSv4).
+• Samba (SMB/CIFS): кроссплатформенный протокол (TCP 445), стандарт для Windows-клиентов и смешанных сетей Linux/Windows. Доступ управляется учётными записями/группами Samba или Active Directory, параметрами шары в smb.conf и правами файловой системы/ACL.
+EOF
+      ;;
+    12)
+      cat << 'EOF'
+=== ТЕОРИЯ 12: Опишите управление пакетами Debian: репозитории, зависимости и обновления безопасности. Почему перед обновлением сервера проверяют состояние служб? ===
+
+• Пакеты и репозитории: dpkg ставит отдельные .deb, а apt автоматически разрешает зависимости, скачивая пакеты из репозиториев (/etc/apt/sources.list и sources.list.d/). Отдельный репозиторий debian-security поставляет критические патчи безопасности.
+• Проверка служб до обновления: чтобы зафиксировать исходную точку (какие сервисы реально работали и какие порты слушали) и отличить старую поломку от сбоя, вызванного самим обновлением (перезапуск демонов, изменение конфигов).
+EOF
+      ;;
+    13)
+      cat << 'EOF'
+=== ТЕОРИЯ 13: Что такое дисковая квота? Объясните различие мягкого и жёсткого лимитов, а также пользовательской и групповой квоты. ===
+
+• Дисковая квота: механизм файловой системы (ext4, XFS), ограничивающий объём дискового пространства (блоки) и/или число файлов (inode), чтобы один пользователь не заполнил весь диск.
+• Мягкий лимит (soft limit): предупреждающий порог — его можно временно превысить на льготный период (grace period, обычно 7 дней), после чего он становится жёстким.
+• Жёсткий лимит (hard limit): абсолютный потолок — ядро немедленно отказывает в записи (Disk quota exceeded).
+• Пользовательская vs групповая: пользовательская ограничивает конкретного человека, групповая — суммарный объём всех участников группы (например, отдела или проекта).
+EOF
+      ;;
+    14)
+      cat << 'EOF'
+=== ТЕОРИЯ 14: Как веб-сервер обрабатывает HTTP-запрос и выбирает виртуальный хост? Назовите основные журналы Apache и их назначение. ===
+
+• Обработка запроса: клиент устанавливает TCP-соединение (80/443), отправляет HTTP-запрос с методом (GET/POST), URI и заголовком Host. Веб-сервер сопоставляет IP/порт и заголовок Host с блоками <VirtualHost> (директивы ServerName / ServerAlias); если совпадения нет, отдаёт первый (дефолтный) хост.
+• Журналы Apache (/var/log/apache2/):
+  - access.log — все входящие запросы (IP клиента, время, URL, код ответа 200/404/500, объём);
+  - error.log — ошибки конфигурации, сбои PHP/модулей и диагностика запуска службы.
+EOF
+      ;;
+    15)
+      cat << 'EOF'
+=== ТЕОРИЯ 15: Объясните назначение NTP и chrony, роль источника времени и влияние рассинхронизации часов на сетевые службы. ===
+
+• NTP и chrony: NTP (UDP 123) — протокол синхронизации системных часов по иерархии уровней (stratum 0–15). В Debian 13 используется демон chrony (быстрее синхронизируется, хорошо работает в ВМ и при обрывах сети).
+• Роль источника: единый эталон времени для всей локальной сети (уменьшает трафик вовне и гарантирует совпадение часов на всех узлах).
+• Последствия рассинхронизации: ломается аутентификация Kerberos/AD (допуск всего +-5 минут), не проходят проверки TLS-сертификатов, нарушается репликация БД/LDAP, невозможно сопоставить события в логах и графиках мониторинга.
+EOF
+      ;;
+    16)
+      cat << 'EOF'
+=== ТЕОРИЯ 16: Раскройте модель AAA в RADIUS и опишите роли сервера, клиента RADIUS и источника учётных записей. ===
 
 • Модель AAA:
   - Authentication (проверка подлинности: кто ты?);
@@ -2420,125 +2489,45 @@ EOF
   - источник учётных записей — локальный файл users, LDAP, AD или SQL-база, где хранятся логины и пароли.
 EOF
       ;;
-    12)
-      cat << 'EOF'
-=== ТЕОРИЯ 12: Сравните серверные дистрибутивы Debian и Ubuntu Server: как выбрать подходящий вариант с учётом стабильности, поддержки и назначения сервера? ===
-
-• Debian Stable: максимальная стабильность и минимализм, строгое тестирование пакетов, предсказуемые обновления безопасности (~3 года + LTS до 5 лет), без коммерческих надстроек (Snap) — идеален для базовой инфраструктуры, маршрутизаторов, БД и долгих серверов.
-• Ubuntu Server LTS: основан на Debian, выходит каждые 2 года с 5-летней базовой поддержкой (и до 10–12 лет через Pro), более свежие ядра и пакеты, развитая экосистема для облаков, контейнеров и коммерческого ПО.
-• Выбор: для максимальной предсказуемости и чистоты системы — Debian; если нужны свежие версии ПО, коммерческая поддержка или готовые облачные образы — Ubuntu LTS.
-EOF
-      ;;
-    13)
-      cat << 'EOF'
-=== ТЕОРИЯ 13: Сравните назначение NAP и IPsec. Объясните, как IPsec защищает трафик и чем отличаются транспортный и туннельный режимы. ===
-
-• NAP (Network Access Policy / политика сетевого доступа): определяет, кому и куда разрешён доступ (фильтрация по ролям/адресам/портам).
-• IPsec: обеспечивает криптографическую защиту самого трафика на уровне L3 (аутентификация IKEv2, целостность и шифрование через протокол ESP).
-• Транспортный режим: шифруется только полезная нагрузка IP-пакета, исходный IP-заголовок остаётся открытым (связь хост-хост).
-• Туннельный режим: шифруется весь исходный IP-пакет целиком и оборачивается в новый внешний IP-заголовок (связь шлюз-шлюз / VPN-туннели между подсетями).
-EOF
-      ;;
-    14)
-      cat << 'EOF'
-=== ТЕОРИЯ 14: Что такое дисковая квота? Объясните различие мягкого и жёсткого лимитов, а также пользовательской и групповой квоты. ===
-
-• Дисковая квота: механизм файловой системы (ext4, XFS), ограничивающий объём дискового пространства (блоки) и/или число файлов (inode), чтобы один пользователь не заполнил весь диск.
-• Мягкий лимит (soft limit): предупреждающий порог — его можно временно превысить на льготный период (grace period, обычно 7 дней), после чего он становится жёстким.
-• Жёсткий лимит (hard limit): абсолютный потолок — ядро немедленно отказывает в записи (Disk quota exceeded).
-• Пользовательская vs групповая: пользовательская ограничивает конкретного человека, групповая — суммарный объём всех участников группы (например, отдела или проекта).
-EOF
-      ;;
-    15)
-      cat << 'EOF'
-=== ТЕОРИЯ 15: Чем списки ACL отличаются от стандартных прав владельца, группы и остальных пользователей? Объясните наследование и маску ACL. ===
-
-• Отличие POSIX ACL от UGO: стандартные права Linux (chmod) позволяют задать права только одному владельцу, одной группе и всем остальным. ACL (setfacl/getfacl) позволяют назначить индивидуальные права любому числу конкретных пользователей и групп на один файл/каталог.
-• Наследование (default ACL, ключ -d): задаётся на каталог, чтобы все новые файлы и подкаталоги внутри автоматически получали нужные права ACL.
-• Маска ACL (mask): верхняя граница эффективных прав для всех именованных пользователей, групп и группы владельца — реальные права вычисляются как пересечение (логическое И) записи ACL и маски (не влияет на владельца и other).
-EOF
-      ;;
-    16)
-      cat << 'EOF'
-=== ТЕОРИЯ 16: Объясните иерархию DNS, различие авторитетного и рекурсивного серверов и назначение записей A, CNAME, MX и PTR. ===
-
-• Иерархия DNS: древовидная структура: корень (.) -> домены верхнего уровня (.ru, .test) -> домены второго уровня (lab.test) -> поддомены и хосты.
-• Авторитетный vs рекурсивный: авторитетный хранит оригинальную зону и даёт окончательный ответ по своим доменам; рекурсивный (кэширующий) принимает запрос от клиента и сам опрашивает цепочку серверов от корня до получения ответа.
-• Записи:
-  - A — имя -> IPv4 (AAAA -> IPv6);
-  - CNAME — псевдоним одного имени на другое;
-  - MX — почтовый сервер домена с приоритетом;
-  - PTR — обратная запись (IP -> имя в зоне in-addr.arpa).
-EOF
-      ;;
     17)
       cat << 'EOF'
-=== ТЕОРИЯ 17: Какие показатели используют для мониторинга производительности сервера? Объясните смысл загрузки CPU, памяти, диска и load average. ===
+=== ТЕОРИЯ 17: Объясните назначение TLS-сертификата, цепочки доверия и шифрования HTTPS. Чем обратный прокси отличается от прямого? ===
 
-• CPU: доли времени %usr (приложения), %sys (ядро), %iowait (ожидание диска) и %idle (простой); важно смотреть по ядрам (mpstat -P ALL), чтобы не пропустить одно забитое ядро.
-• Память: смотрим не на used (в Linux туда входит освобождаемый файловый кэш buff/cache), а на available и активность подкачки swap (si/so).
-• Диск: скорость (МБ/с), число операций (IOPS), задержка (r_await/w_await), глубина очереди (aqu-sz), %util и свободные байты + inode.
-• Load average: среднее число задач за 1, 5 и 15 мин, ожидающих CPU или дискового I/O (не процент CPU!).
+• TLS и HTTPS: TLS-сертификат связывает доменное имя с открытым ключом сервера и подтверждает его подлинность; при рукопожатии согласуется общий сеансовый ключ, которым шифруется весь HTTP-трафик (конфиденциальность и целостность).
+• Цепочка доверия: сертификат сайта подписан промежуточным центром сертификации (CA), а тот — корневым CA, которому клиент доверяет заранее (в системном хранилище).
+• Прямой vs обратный прокси: прямой прокси стоит перед клиентами (выпускает их в интернет, кэширует и фильтрует запросы); обратный прокси (Nginx) стоит перед серверами (принимает HTTPS снаружи, терминирует TLS, скрывает внутренние бэкенды и балансирует нагрузку).
 EOF
       ;;
     18)
       cat << 'EOF'
-=== ТЕОРИЯ 18: Сравните GRE и IP-in-IP по инкапсуляции, поддержке типов трафика, накладным расходам и типичным ограничениям. ===
-
-• IP-in-IP (протокол IP 4): оборачивает IPv4-пакет напрямую в другой IPv4-пакет. Накладные расходы 20 байт (MTU обычно 1480). Передаёт только unicast IPv4 (не поддерживает multicast и динамическую маршрутизацию типа OSPF поверх туннеля).
-• GRE (протокол IP 47): добавляет IP-заголовок (20 байт) + заголовок GRE (4 байта) = 24 байта (MTU обычно 1476). Поддерживает IPv4, IPv6, multicast и протоколы маршрутизации (OSPF/BGP).
-• Общее ограничение: оба туннеля не шифруют трафик — для конфиденциальности поверх них используют IPsec.
-EOF
-      ;;
-    19)
-      cat << 'EOF'
-=== ТЕОРИЯ 19: Раскройте порядок выдачи адреса DHCP-клиенту, понятия аренды, пула адресов и резервирования по MAC-адресу. ===
-
-• Процесс DORA (UDP 67/68): Discover (широковещательный поиск сервера) -> Offer (предложение IP) -> Request (клиент просит выдать этот IP) -> Ack (подтверждение выдачи с маской, шлюзом и DNS).
-• Пул (range): диапазон динамических IP-адресов, которые сервер раздаёт клиентам.
-• Аренда (lease): срок действия выданного адреса; по истечении 50% времени клиент запрашивает продление (T1).
-• Резервирование по MAC: жёсткая привязка постоянного IP к MAC-адресу устройства (обычно вне динамического пула), чтобы сервер или принтер всегда получал один и тот же адрес.
-EOF
-      ;;
-    20)
-      cat << 'EOF'
-=== ТЕОРИЯ 20: Сравните NFS и Samba по протоколам, типичным клиентам и способу управления доступом к файловому ресурсу. ===
-
-• NFS (Network File System): нативный протокол для Linux/Unix (TCP/UDP 2049). Доступ управляется списком разрешённых IP/подсетей в /etc/exports + локальными UID/GID и правами POSIX (или Kerberos в NFSv4).
-• Samba (SMB/CIFS): кроссплатформенный протокол (TCP 445), стандарт для Windows-клиентов и смешанных сетей Linux/Windows. Доступ управляется учётными записями/группами Samba или Active Directory, параметрами шары в smb.conf и правами файловой системы/ACL.
-EOF
-      ;;
-    21)
-      cat << 'EOF'
-=== ТЕОРИЯ 21: Сравните полную, инкрементальную и дифференциальную резервные копии по объёму, скорости создания и восстановлению. ===
+=== ТЕОРИЯ 18: Сравните полную, инкрементальную и дифференциальную резервные копии по объёму, скорости создания и восстановлению. ===
 
 • Полная (Full): копирует все данные. Объём максимальный, создаётся дольше всех, но восстановление самое быстрое (нужна только 1 копия).
 • Инкрементальная (Incremental): копирует изменения после последней любой копии. Объём минимальный, создаётся быстрее всех, но для восстановления нужна последняя полная + вся цепочка инкрементов (потеря одного звена ломает цепочку).
 • Дифференциальная (Differential): копирует все изменения после последней полной копии. Объём растёт с каждым днём, зато для восстановления нужны ровно 2 копии: последняя полная + последняя дифференциальная.
 EOF
       ;;
-    22)
+    19)
       cat << 'EOF'
-=== ТЕОРИЯ 22: Объясните назначение NTP и chrony, роль источника времени и влияние рассинхронизации часов на сетевые службы. ===
+=== ТЕОРИЯ 19: Объясните назначение Pod, Deployment и Service в Kubernetes и связь реплик с доступностью приложения. ===
 
-• NTP и chrony: NTP (UDP 123) — протокол синхронизации системных часов по иерархии уровней (stratum 0–15). В Debian 13 используется демон chrony (быстрее синхронизируется, хорошо работает в ВМ и при обрывах сети).
-• Роль источника: единый эталон времени для всей локальной сети (уменьшает трафик вовне и гарантирует совпадение часов на всех узлах).
-• Последствия рассинхронизации: ломается аутентификация Kerberos/AD (допуск всего +-5 минут), не проходят проверки TLS-сертификатов, нарушается репликация БД/LDAP, невозможно сопоставить события в логах и графиках мониторинга.
+• Pod: минимальная единица развёртывания в Kubernetes (один или несколько тесно связанных контейнеров с общим IP и томами).
+• Deployment: контроллер, который поддерживает заданное число копий подов (replicas), автоматически пересоздаёт упавшие поды и делает плавные обновления (rolling update) без простоя.
+• Service: постоянный виртуальный IP и DNS-имя поверх меняющихся подов; балансирует трафик между всеми здоровыми репликами (ClusterIP, NodePort, LoadBalancer).
+• Связь реплик с доступностью: несколько реплик (>= 2) гарантируют, что при падении или обновлении одного пода Service мгновенно направит запросы на остальные, и приложение останется доступным.
 EOF
       ;;
-    23)
+    20)
       cat << 'EOF'
-=== ТЕОРИЯ 23: Объясните назначение пользовательских, групповых и служебных учётных записей Linux и принцип наименьших привилегий. ===
+=== ТЕОРИЯ 20: Опишите архитектуру Moodle и взаимодействие веб-сервера, PHP-кода и базы данных MariaDB при входе пользователя. ===
 
-• Пользовательские (UID >= 1000): интерактивный вход людей, личный домашний каталог и оболочка (/bin/bash).
-• Групповые (/etc/group): объединяют пользователей для коллективного доступа к общим каталогам и делегирования прав.
-• Служебные / системные (UID < 1000): запускают демоны (www-data, mysql, prometheus); у них запрещён интерактивный вход (/usr/sbin/nologin), чтобы при взломе сервиса злоумышленник не получил shell.
-• Принцип наименьших привилегий: каждый пользователь и процесс получает ровно те права (например, точечное правило в sudoers), которые нужны для его задачи, и не более.
+• Компоненты: веб-сервер (Apache + mod_php или Nginx + PHP-FPM), каталог кода Moodle (/var/www/moodle), каталог пользовательских файлов moodledata (вне корня сайта) и СУБД MariaDB.
+• Процесс входа: браузер шлёт POST-запрос с логином/паролем -> веб-сервер передаёт его интерпретатору PHP -> код Moodle проверяет хэш пароля в таблице mdl_user в MariaDB -> при успехе создаётся сессия (в БД или moodledata/sessions), браузеру выдаётся cookie MoodleSession и возвращается HTML-страница личного кабинета.
 EOF
       ;;
-    24)
+    21)
       cat << 'EOF'
-=== ТЕОРИЯ 24: Сравните MariaDB и MySQL и объясните, как реляционная СУБД обеспечивает целостность данных и транзакции. ===
+=== ТЕОРИЯ 21: Сравните MariaDB и MySQL и объясните, как реляционная СУБД обеспечивает целостность данных и транзакции. ===
 
 • MariaDB vs MySQL: MariaDB — полностью открытый форк MySQL (по умолчанию в Debian 13), совместимый по SQL и протоколу, с движком InnoDB/Aria и активной разработкой сообщества; MySQL развивается корпорацией Oracle (есть Community и коммерческая Enterprise-версии).
 • Целостность данных: обеспечивается первичными ключами (PRIMARY KEY), внешними ключами (FOREIGN KEY), ограничениями (NOT NULL, UNIQUE, CHECK) и строгой типизацией столбцов.
@@ -2549,9 +2538,77 @@ EOF
   - Durability (сохранность после сбоя через журнал транзакций redo/undo).
 EOF
       ;;
+    22)
+      cat << 'EOF'
+=== ТЕОРИЯ 22: Объясните принцип работы stateful firewall и смысл политики «запрещено всё, что явно не разрешено». ===
+
+• Stateful firewall (межсетевой экран с отслеживанием состояния): ведёт таблицу активных соединений (conntrack) со статусами new, established, related, invalid. Ответный трафик уже разрешённых соединений пропускается автоматически, без ручного открытия обратных портов.
+• Политика Default Drop («запрещено всё, что явно не разрешено»): принцип наименьших привилегий — цепочка input по умолчанию отбрасывает весь трафик, а выше прописываются только строго нужные исключения (lo, established/related, SSH с адреса админа, HTTP/HTTPS).
+EOF
+      ;;
+    23)
+      cat << 'EOF'
+=== ТЕОРИЯ 23: Чем списки ACL отличаются от стандартных прав владельца, группы и остальных пользователей? Объясните наследование и маску ACL. ===
+
+• Отличие POSIX ACL от UGO: стандартные права Linux (chmod) позволяют задать права только одному владельцу, одной группе и всем остальным. ACL (setfacl/getfacl) позволяют назначить индивидуальные права любому числу конкретных пользователей и групп на один файл/каталог.
+• Наследование (default ACL, ключ -d): задаётся на каталог, чтобы все новые файлы и подкаталоги внутри автоматически получали нужные права ACL.
+• Маска ACL (mask): верхняя граница эффективных прав для всех именованных пользователей, групп и группы владельца — реальные права вычисляются как пересечение (логическое И) записи ACL и маски (не влияет на владельца и other).
+EOF
+      ;;
+    24)
+      cat << 'EOF'
+=== ТЕОРИЯ 24: Какие показатели используют для мониторинга производительности сервера? Объясните смысл загрузки CPU, памяти, диска и load average. ===
+
+• CPU: доли времени %usr (приложения), %sys (ядро), %iowait (ожидание диска) и %idle (простой); важно смотреть по ядрам (mpstat -P ALL), чтобы не пропустить одно забитое ядро.
+• Память: смотрим не на used (в Linux туда входит освобождаемый файловый кэш buff/cache), а на available и активность подкачки swap (si/so).
+• Диск: скорость (МБ/с), число операций (IOPS), задержка (r_await/w_await), глубина очереди (aqu-sz), %util и свободные байты + inode.
+• Load average: среднее число задач за 1, 5 и 15 мин, ожидающих CPU или дискового I/O (не процент CPU!).
+EOF
+      ;;
     25)
       cat << 'EOF'
-=== ТЕОРИЯ 25: Опишите роль контроллера домена Samba AD и взаимодействие DNS, Kerberos и LDAP при работе доменной учётной записи. ===
+=== ТЕОРИЯ 25: Сравните GRE и IP-in-IP по инкапсуляции, поддержке типов трафика, накладным расходам и типичным ограничениям. ===
+
+• IP-in-IP (протокол IP 4): оборачивает IPv4-пакет напрямую в другой IPv4-пакет. Накладные расходы 20 байт (MTU обычно 1480). Передаёт только unicast IPv4 (не поддерживает multicast и динамическую маршрутизацию типа OSPF поверх туннеля).
+• GRE (протокол IP 47): добавляет IP-заголовок (20 байт) + заголовок GRE (4 байта) = 24 байта (MTU обычно 1476). Поддерживает IPv4, IPv6, multicast и протоколы маршрутизации (OSPF/BGP).
+• Общее ограничение: оба туннеля не шифруют трафик — для конфиденциальности поверх них используют IPsec.
+EOF
+      ;;
+    26)
+      cat << 'EOF'
+=== ТЕОРИЯ 26: Объясните иерархию DNS, различие авторитетного и рекурсивного серверов и назначение записей A, CNAME, MX и PTR. ===
+
+• Иерархия DNS: древовидная структура: корень (.) -> домены верхнего уровня (.ru, .test) -> домены второго уровня (lab.test) -> поддомены и хосты.
+• Авторитетный vs рекурсивный: авторитетный хранит оригинальную зону и даёт окончательный ответ по своим доменам; рекурсивный (кэширующий) принимает запрос от клиента и сам опрашивает цепочку серверов от корня до получения ответа.
+• Записи:
+  - A — имя -> IPv4 (AAAA -> IPv6);
+  - CNAME — псевдоним одного имени на другое;
+  - MX — почтовый сервер домена с приоритетом;
+  - PTR — обратная запись (IP -> имя в зоне in-addr.arpa).
+EOF
+      ;;
+    27)
+      cat << 'EOF'
+=== ТЕОРИЯ 27: Сравните серверные дистрибутивы Debian и Ubuntu Server: как выбрать подходящий вариант с учётом стабильности, поддержки и назначения сервера? ===
+
+• Debian Stable: максимальная стабильность и минимализм, строгое тестирование пакетов, предсказуемые обновления безопасности (~3 года + LTS до 5 лет), без коммерческих надстроек (Snap) — идеален для базовой инфраструктуры, маршрутизаторов, БД и долгих серверов.
+• Ubuntu Server LTS: основан на Debian, выходит каждые 2 года с 5-летней базовой поддержкой (и до 10–12 лет через Pro), более свежие ядра и пакеты, развитая экосистема для облаков, контейнеров и коммерческого ПО.
+• Выбор: для максимальной предсказуемости и чистоты системы — Debian; если нужны свежие версии ПО, коммерческая поддержка или готовые облачные образы — Ubuntu LTS.
+EOF
+      ;;
+    28)
+      cat << 'EOF'
+=== ТЕОРИЯ 28: Объясните понятия RPO и RTO, правило 3-2-1 и почему резервную копию необходимо проверять восстановлением. ===
+
+• RPO (Recovery Point Objective): максимальный допустимый объём потери данных по времени (например, RPO = 1 час -> бэкап минимум каждый час).
+• RTO (Recovery Time Objective): максимальное допустимое время простоя — за сколько сервис должен снова заработать после сбоя.
+• Правило 3-2-1: иметь минимум 3 копии данных, на 2 разных типах носителей, из них 1 копия — на удалённой площадке (offsite).
+• Зачем проверять восстановлением: непроверенный бэкап может оказаться битым, неполным или без нужных прав/ключей — реальная проверка на тестовом каталоге или стенде гарантирует, что в аварии данные действительно восстановятся в рамках RTO.
+EOF
+      ;;
+    29)
+      cat << 'EOF'
+=== ТЕОРИЯ 29: Опишите роль контроллера домена Samba AD и взаимодействие DNS, Kerberos и LDAP при работе доменной учётной записи. ===
 
 • Samba AD DC: централизованно хранит доменные учётные записи, группы, политики и управляет доступом в домене (совместим с Windows Active Directory).
 • Взаимодействие служб:
@@ -2560,51 +2617,13 @@ EOF
   3) через LDAP (389/636) читает атрибуты пользователя, членство в группах и права доступа к ресурсам.
 EOF
       ;;
-    26)
-      cat << 'EOF'
-=== ТЕОРИЯ 26: Объясните назначение TLS-сертификата, цепочки доверия и шифрования HTTPS. Чем обратный прокси отличается от прямого? ===
-
-• TLS и HTTPS: TLS-сертификат связывает доменное имя с открытым ключом сервера и подтверждает его подлинность; при рукопожатии согласуется общий сеансовый ключ, которым шифруется весь HTTP-трафик (конфиденциальность и целостность).
-• Цепочка доверия: сертификат сайта подписан промежуточным центром сертификации (CA), а тот — корневым CA, которому клиент доверяет заранее (в системном хранилище).
-• Прямой vs обратный прокси: прямой прокси стоит перед клиентами (выпускает их в интернет, кэширует и фильтрует запросы); обратный прокси (Nginx) стоит перед серверами (принимает HTTPS снаружи, терминирует TLS, скрывает внутренние бэкенды и балансирует нагрузку).
-EOF
-      ;;
-    27)
-      cat << 'EOF'
-=== ТЕОРИЯ 27: Объясните понятия RPO и RTO, правило 3-2-1 и почему резервную копию необходимо проверять восстановлением. ===
-
-• RPO (Recovery Point Objective): максимальный допустимый объём потери данных по времени (например, RPO = 1 час -> бэкап минимум каждый час).
-• RTO (Recovery Time Objective): максимальное допустимое время простоя — за сколько сервис должен снова заработать после сбоя.
-• Правило 3-2-1: иметь минимум 3 копии данных, на 2 разных типах носителей, из них 1 копия — на удалённой площадке (offsite).
-• Зачем проверять восстановлением: непроверенный бэкап может оказаться битым, неполным или без нужных прав/ключей — реальная проверка на тестовом каталоге или стенде гарантирует, что в аварии данные действительно восстановятся в рамках RTO.
-EOF
-      ;;
-    28)
-      cat << 'EOF'
-=== ТЕОРИЯ 28: Сравните SNMP, анализ потоков NetFlow/sFlow и захват пакетов. Для каких задач применяют каждый способ мониторинга сети? ===
-
-• SNMP: периодический опрос счётчиков (байты, пакеты, ошибки, статус портов) по OID — нужен для постоянной истории и графиков загрузки каналов.
-• Flow-анализ (NetFlow / IPFIX / sFlow): экспорт компактных сводок о потоках (кто с кем, по каким портам и сколько передал) — нужен, чтобы быстро найти источник перегрузки канала без хранения содержимого пакетов.
-• Захват пакетов (tcpdump, Wireshark): полная запись пакетов и заголовков — применяется точечно для глубокой отладки конкретного сбоя протокола (DNS, TLS, TCP-ретрансмиссии), но тяжёлый по диску и чувствительный по безопасности.
-EOF
-      ;;
-    29)
-      cat << 'EOF'
-=== ТЕОРИЯ 29: Объясните различие образа и контейнера Docker, назначение слоя образа, сети контейнеров и тома. ===
-
-• Образ (Image) vs Контейнер (Container): образ — неизменяемый шаблон (как «чертёж» с ФС, библиотеками и командой запуска); контейнер — запущенный экземпляр образа с тонким верхним слоем для записи.
-• Слой образа: каждая инструкция в Dockerfile создаёт read-only слой; общие слои кэшируются и переиспользуются между образами, экономя место и ускоряя сборку.
-• Сеть и том: сеть (bridge / пользовательская) обеспечивает связь контейнеров между собой и публикацию портов наружу; том (volume) хранит данные постоянно на хосте независимо от удаления контейнера.
-EOF
-      ;;
     30)
       cat << 'EOF'
-=== ТЕОРИЯ 30: Объясните назначение Pod, Deployment и Service в Kubernetes и связь реплик с доступностью приложения. ===
+=== ТЕОРИЯ 30: Сравните cron и systemd timers. Как устроены периодический запуск задачи, контроль её результата и журналирование? ===
 
-• Pod: минимальная единица развёртывания в Kubernetes (один или несколько тесно связанных контейнеров с общим IP и томами).
-• Deployment: контроллер, который поддерживает заданное число копий подов (replicas), автоматически пересоздаёт упавшие поды и делает плавные обновления (rolling update) без простоя.
-• Service: постоянный виртуальный IP и DNS-имя поверх меняющихся подов; балансирует трафик между всеми здоровыми репликами (ClusterIP, NodePort, LoadBalancer).
-• Связь реплик с доступностью: несколько реплик (>= 2) гарантируют, что при падении или обновлении одного пода Service мгновенно направит запросы на остальные, и приложение останется доступным.
+• cron: классический планировщик с расписанием в crontab (мин час день месяц день_недели). Простой, но не знает о зависимостях служб, не ограничивает ресурсы и при сбое шлёт вывод на локальную почту или в файл перенаправления.
+• systemd timers: пара юнитов *.timer (расписание OnCalendar / OnBootSec / Persistent=true — догон пропущенного запуска) + *.service (сама задача).
+• Контроль и логи: у systemd статус виден через systemctl status / list-timers, вывод и коды возврата автоматически пишутся в journalctl -u имя.service; у cron события запуска идут в /var/log/syslog или journalctl -u cron, а вывод скрипта нужно логировать вручную.
 EOF
       ;;
     *)
@@ -2822,9 +2841,7 @@ _mdk_main() {
   _mdk_init_vars
   _mdk_strip_history
 
-  local old_trap
-  old_trap=$(trap -p INT)
-  trap '_mdk_panic; eval "${old_trap:-trap - INT}"; return 0' INT
+  _mdk_trap_set
 
   _mdk_alt_on
 
@@ -2852,7 +2869,6 @@ _mdk_main() {
         break
         ;;
       z|Z|я|Я)
-        eval "${old_trap:-trap - INT}"
         _mdk_finalize
         return 0
         ;;
@@ -2926,7 +2942,7 @@ _mdk_main() {
 
   _mdk_alt_off
   _mdk_strip_history
-  eval "${old_trap:-trap - INT}"
+  _mdk_trap_restore
 }
 
 # Автозапуск при открытии
