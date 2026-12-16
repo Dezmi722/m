@@ -110,7 +110,7 @@ _mdk_init_vars() {
     [[ -z "$auto_if" ]] && auto_if="ens3"
 
     auto_ip=$(ip -o -4 addr show dev "$auto_if" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)
-    [[ -z "$auto_ip" ]] && auto_ip="192.168.10.10"
+    [[ -z "$auto_ip" ]] && auto_ip="192.168.1.1"
 
     LAB_AUTHOR="Студент И.И. 9САД-2.24"
     LAB_IFACE="$auto_if"
@@ -255,7 +255,7 @@ show_task() {
   case "$num" in
     1|01)
       echo "--- ЗАДАНИЕ 01: Статический IP, hostname и OpenSSH по ключам ---"
-      echo "Машины: 2 шт. (Debian 13) — srv1 (192.168.10.10/24) + cli1 (192.168.10.20/24)"
+      echo "Машины: 2 шт. (Debian 13) — srv1 (192.168.1.1/24) + cli1 (192.168.1.2/24)"
       echo "Схема: srv1(ens3) <-> cli1(ens3) напрямую (или через Linux-свитч); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
@@ -268,8 +268,7 @@ nano /etc/network/interfaces
 # Вписать для ens3:
 # auto ens3
 # iface ens3 inet static
-# address 192.168.10.10/24
-# gateway 192.168.10.1
+# address 192.168.1.1/24
 systemctl restart networking
 ip -br a && hostnamectl
 
@@ -279,12 +278,11 @@ nano /etc/network/interfaces
 # Вписать для ens3:
 # auto ens3
 # iface ens3 inet static
-# address 192.168.10.20/24
-# gateway 192.168.10.1
+# address 192.168.1.2/24
 systemctl restart networking
 nano /etc/hosts
-# Добавить строку: 192.168.10.10 srv1
-ping -c 4 192.168.10.10 && ping -c 4 srv1
+# Добавить строку: 192.168.1.1 srv1
+ping -c 4 192.168.1.1 && ping -c 4 srv1
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
@@ -298,22 +296,22 @@ systemctl enable --now ssh
 
 # [КЛИЕНТ] 2. Генерация ключа Ed25519 и копирование на сервер
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
-ssh-copy-id student@192.168.10.10
-ssh student@192.168.10.10 "hostname && whoami"
+ssh-copy-id student@192.168.1.1
+ssh student@192.168.1.1 "hostname && whoami"
 
 # [СЕРВЕР] 3. Запрет парольного входа и root по паролю
-cat << 'CFG' > /etc/ssh/sshd_config.d/99-hardening.conf
-PermitRootLogin prohibit-password
-PasswordAuthentication no
-PubkeyAuthentication yes
-KbdInteractiveAuthentication no
-CFG
+nano /etc/ssh/sshd_config.d/99-hardening.conf
+# Вписать в файл:
+#   PermitRootLogin prohibit-password
+#   PasswordAuthentication no
+#   PubkeyAuthentication yes
+#   KbdInteractiveAuthentication no
 sshd -t && systemctl reload ssh
 
 # [КЛИЕНТ] 4. Тест успешного и запрещённого входа
-ssh student@192.168.10.10 "id"
-ssh -o PubkeyAuthentication=no root@192.168.10.10
-ssh -o PubkeyAuthentication=no student@192.168.10.10
+ssh student@192.168.1.1 "id"
+ssh -o PubkeyAuthentication=no root@192.168.1.1
+ssh -o PubkeyAuthentication=no student@192.168.1.1
 
 # [СЕРВЕР] 5. Журнал аутентификации
 journalctl -u ssh -n 40 --no-pager
@@ -324,83 +322,83 @@ EOF
 
     2|02)
       echo "--- ЗАДАНИЕ 02: DNS-сервер BIND9 (прямая зона lab.test, PTR, CNAME) ---"
-      echo "Машины: 2 шт. (Debian 13) — DNS-server (192.168.10.10/24) + Client (192.168.10.20/24)"
-      echo "Схема: DNS-server(ens3) <-> Client(ens3) в одной сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — DNS-server (192.168.1.1/24) + Client (192.168.1.2/24)"
+      echo "Схема: DNS-server(ens3) <-> Client(ens3) в одной сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.10.10]
+# [СЕРВЕР 192.168.1.1]
 apt update && apt install -y bind9 bind9-utils dnsutils
 
-cat << 'CFG' > /etc/bind/named.conf.options
-options {
-    directory "/var/cache/bind";
-    listen-on { 127.0.0.1; 192.168.10.10; };
-    allow-query { localhost; 192.168.10.0/24; };
-    recursion yes;
-    dnssec-validation auto;
-};
-CFG
+nano /etc/bind/named.conf.options
+# Вписать в файл:
+#   options {
+#       directory "/var/cache/bind";
+#       listen-on { 127.0.0.1; 192.168.1.1; };
+#       allow-query { localhost; 192.168.1.0/24; };
+#       recursion yes;
+#       dnssec-validation auto;
+#   };
 
-cat << 'CFG' > /etc/bind/named.conf.local
-zone "lab.test" {
-    type master;
-    file "/etc/bind/db.lab.test";
-};
-zone "10.168.192.in-addr.arpa" {
-    type master;
-    file "/etc/bind/db.192.168.10";
-};
-CFG
+nano /etc/bind/named.conf.local
+# Вписать в файл:
+#   zone "lab.test" {
+#       type master;
+#       file "/etc/bind/db.lab.test";
+#   };
+#   zone "1.168.192.in-addr.arpa" {
+#       type master;
+#       file "/etc/bind/db.192.168.1";
+#   };
 
-cat << 'CFG' > /etc/bind/db.lab.test
-$TTL    604800
-@       IN      SOA     ns1.lab.test. admin.lab.test. (
-                        2026112501 ; Serial
-                        604800     ; Refresh
-                        86400      ; Retry
-                        2419200    ; Expire
-                        604800 )   ; Negative Cache TTL
-@       IN      NS      ns1.lab.test.
-ns1     IN      A       192.168.10.10
-web     IN      A       192.168.10.11
-files   IN      A       192.168.10.12
-www     IN      CNAME   web.lab.test.
-CFG
+nano /etc/bind/db.lab.test
+# Вписать в файл:
+#   $TTL    604800
+#   @       IN      SOA     ns1.lab.test. admin.lab.test. (
+#                           2026112501 ; Serial
+#                           604800     ; Refresh
+#                           86400      ; Retry
+#                           2419200    ; Expire
+#                           604800 )   ; Negative Cache TTL
+#   @       IN      NS      ns1.lab.test.
+#   ns1     IN      A       192.168.1.1
+#   web     IN      A       192.168.1.11
+#   files   IN      A       192.168.1.12
+#   www     IN      CNAME   web.lab.test.
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [СЕРВЕР] Обратная зона PTR
-cat << 'CFG' > /etc/bind/db.192.168.10
-$TTL    604800
-@       IN      SOA     ns1.lab.test. admin.lab.test. (
-                        2026112501 ; Serial
-                        604800     ; Refresh
-                        86400      ; Retry
-                        2419200    ; Expire
-                        604800 )
-@       IN      NS      ns1.lab.test.
-10      IN      PTR     ns1.lab.test.
-11      IN      PTR     web.lab.test.
-12      IN      PTR     files.lab.test.
-CFG
+nano /etc/bind/db.192.168.1
+# Вписать в файл:
+#   $TTL    604800
+#   @       IN      SOA     ns1.lab.test. admin.lab.test. (
+#                           2026112501 ; Serial
+#                           604800     ; Refresh
+#                           86400      ; Retry
+#                           2419200    ; Expire
+#                           604800 )
+#   @       IN      NS      ns1.lab.test.
+#   1       IN      PTR     ns1.lab.test.
+#   11      IN      PTR     web.lab.test.
+#   12      IN      PTR     files.lab.test.
 
 named-checkconf
 named-checkzone lab.test /etc/bind/db.lab.test
-named-checkzone 10.168.192.in-addr.arpa /etc/bind/db.192.168.10
+named-checkzone 1.168.192.in-addr.arpa /etc/bind/db.192.168.1
 systemctl enable --now named && systemctl reload named
 
-# [КЛИЕНТ 192.168.10.20]
+# [КЛИЕНТ 192.168.1.2]
 apt install -y dnsutils
 nano /etc/resolv.conf
-# Вписать: nameserver 192.168.10.10
-dig @192.168.10.10 web.lab.test A +short
-dig @192.168.10.10 files.lab.test A +short
-dig @192.168.10.10 www.lab.test
-dig @192.168.10.10 -x 192.168.10.11 +short
-nslookup 192.168.10.12 192.168.10.10
+# Вписать: nameserver 192.168.1.1
+dig @192.168.1.1 web.lab.test A +short
+dig @192.168.1.1 files.lab.test A +short
+dig @192.168.1.1 www.lab.test
+dig @192.168.1.1 -x 192.168.1.11 +short
+nslookup 192.168.1.12 192.168.1.1
 EOF
         echo "Защита: Точка в конце FQDN (web.lab.test.) обязательна, иначе BIND добавит суффикс зоны. Ошибка синтаксиса вызывает SERVFAIL."
       fi
@@ -408,7 +406,7 @@ EOF
 
     3|03)
       echo "--- ЗАДАНИЕ 03: DHCP-сервер (dnsmasq) и резервирование IP по MAC ---"
-      echo "Машины: 2 шт. (Debian 13) — dhcp-srv (192.168.10.1/24) + Client (DHCP)"
+      echo "Машины: 2 шт. (Debian 13) — dhcp-srv (192.168.1.1/24) + Client (DHCP)"
       echo "Схема: dhcp-srv(ens3) <-> Client(ens3) напрямую (без чужих DHCP!); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
@@ -419,23 +417,23 @@ nano /etc/network/interfaces
 # Вписать для ens3:
 # auto ens3
 # iface ens3 inet static
-# address 192.168.10.1/24
+# address 192.168.1.1/24
 systemctl restart networking
 ip -br a
 
 # [СЕРВЕР] 2. Установка и настройка dnsmasq
 apt update && apt install -y dnsmasq
 cp /etc/dnsmasq.conf /etc/dnsmasq.conf.bak
-cat << 'CFG' > /etc/dnsmasq.conf
-interface=ens3
-bind-interfaces
-domain-needed
-bogus-priv
-dhcp-range=192.168.10.100,192.168.10.150,255.255.255.0,12h
-dhcp-option=option:router,192.168.10.1
-dhcp-option=option:dns-server,192.168.10.1
-log-dhcp
-CFG
+nano /etc/dnsmasq.conf
+# Вписать в файл:
+#   interface=ens3
+#   bind-interfaces
+#   domain-needed
+#   bogus-priv
+#   dhcp-range=192.168.1.10,192.168.1.150,255.255.255.0,12h
+#   dhcp-option=option:router,192.168.1.1
+#   dhcp-option=option:dns-server,192.168.1.1
+#   log-dhcp
 dnsmasq --test
 systemctl enable --now dnsmasq
 systemctl status dnsmasq --no-pager
@@ -463,7 +461,7 @@ ip link show ens3 | grep ether
 # [СЕРВЕР] 2. Резервирование IP .50 вне пула .100-.150 (подставить MAC клиента!)
 nano /etc/dnsmasq.conf
 # Добавить в конец (подставить реальный MAC клиента!):
-# dhcp-host=50:00:00:02:00:00,client1,192.168.10.50,infinite
+# dhcp-host=50:00:00:02:00:00,client1,192.168.1.50,infinite
 dnsmasq --test
 systemctl stop dnsmasq
 truncate -s 0 /var/lib/misc/dnsmasq.leases
@@ -508,9 +506,9 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-cat << 'CFG' > /etc/sudoers.d/it_dept_nginx
-%it_dept ALL=(root) NOPASSWD: /usr/bin/systemctl status nginx, /usr/bin/systemctl restart nginx
-CFG
+nano /etc/sudoers.d/it_dept_nginx
+# Вписать в файл:
+#   %it_dept ALL=(root) NOPASSWD: /usr/bin/systemctl status nginx, /usr/bin/systemctl restart nginx
 chmod 440 /etc/sudoers.d/it_dept_nginx
 visudo -cf /etc/sudoers.d/it_dept_nginx
 
@@ -590,17 +588,17 @@ EOF
 
     6|06)
       echo "--- ЗАДАНИЕ 06: Контроллер домена Samba AD (edu.test), группа, шара и клиент ---"
-      echo "Машины: 2 шт. (Debian 13) — DC dc1.edu.test (192.168.10.10/24) + Client cli1 (192.168.10.20/24)"
-      echo "Схема: DC(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — DC dc1.edu.test (192.168.1.1/24) + Client cli1 (192.168.1.2/24)"
+      echo "Схема: DC(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [DC 192.168.10.10]
+# [DC 192.168.1.1]
 hostnamectl set-hostname dc1.edu.test
-cat << 'CFG' > /etc/hosts
-127.0.0.1 localhost
-192.168.10.10 dc1.edu.test dc1
-CFG
+nano /etc/hosts
+# Вписать в файл:
+#   127.0.0.1 localhost
+#   192.168.1.1 dc1.edu.test dc1
 
 DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
 systemctl stop smbd nmbd winbind
@@ -614,11 +612,11 @@ systemctl unmask samba-ad-dc && systemctl enable --now samba-ad-dc
 nano /etc/resolv.conf
 # Вписать:
 # search edu.test
-# nameserver 192.168.10.10
+# nameserver 192.168.1.1
 
 samba-tool user create student1 'StudPass123!'
-host -t SRV _ldap._tcp.edu.test 192.168.10.10
-host -t SRV _kerberos._udp.edu.test 192.168.10.10
+host -t SRV _ldap._tcp.edu.test 192.168.1.1
+host -t SRV _kerberos._udp.edu.test 192.168.1.1
 kinit administrator@EDU.TEST   # ввести пароль: AdminPass123!
 klist
 EOF
@@ -632,24 +630,24 @@ samba-tool group addmembers edu_share_grp student1
 samba-tool user create guest2 'GuestPass123!'
 mkdir -p /srv/edu_share && chmod 2770 /srv/edu_share
 
-cat << 'CFG' >> /etc/samba/smb.conf
-
-[edu_share]
-    path = /srv/edu_share
-    read only = no
-    valid users = @"EDU\edu_share_grp"
-CFG
+nano /etc/samba/smb.conf
+# Добавить в конец файла:
+#
+#   [edu_share]
+#       path = /srv/edu_share
+#       read only = no
+#       valid users = @"EDU\edu_share_grp"
 systemctl restart samba-ad-dc
 
-# [КЛИЕНТ 192.168.10.20]
+# [КЛИЕНТ 192.168.1.2]
 hostnamectl set-hostname cli1.edu.test
 nano /etc/resolv.conf
 # Вписать:
 # search edu.test
-# nameserver 192.168.10.10
+# nameserver 192.168.1.1
 DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
 nano /etc/chrony/chrony.conf
-# Добавить строку: server 192.168.10.10 iburst
+# Добавить строку: server 192.168.1.1 iburst
 systemctl restart chrony
 
 realm discover edu.test
@@ -667,101 +665,101 @@ EOF
 
     7|07)
       echo "--- ЗАДАНИЕ 07: OpenLDAP (dc=college,dc=test) и репликация syncrepl ---"
-      echo "Машины: 2 шт. (Debian 13) — Master (192.168.10.10/24) + Replica (192.168.10.20/24)"
-      echo "Схема: Master(ens3) <-> Replica(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — Master (192.168.1.1/24) + Replica (192.168.1.2/24)"
+      echo "Схема: Master(ens3) <-> Replica(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [MASTER 192.168.10.10]
+# [MASTER 192.168.1.1]
 apt update && DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
 # Интерактивно настроить домен college.test и пароль AdminPass123!:
 dpkg-reconfigure slapd
 
-cat << 'LDIF' > /tmp/base.ldif
-dn: ou=students,dc=college,dc=test
-objectClass: organizationalUnit
-ou: students
-
-dn: ou=staff,dc=college,dc=test
-objectClass: organizationalUnit
-ou: staff
-
-dn: uid=student1,ou=students,dc=college,dc=test
-objectClass: inetOrgPerson
-objectClass: posixAccount
-cn: Ivan Ivanov
-sn: Ivanov
-uid: student1
-uidNumber: 2001
-gidNumber: 2001
-homeDirectory: /home/student1
-userPassword: {SSHA}dummy
-
-dn: uid=teacher1,ou=staff,dc=college,dc=test
-objectClass: inetOrgPerson
-objectClass: posixAccount
-cn: Petr Petrov
-sn: Petrov
-uid: teacher1
-uidNumber: 2002
-gidNumber: 2002
-homeDirectory: /home/teacher1
-
-dn: cn=group9sad,ou=students,dc=college,dc=test
-objectClass: groupOfNames
-cn: group9sad
-member: uid=student1,ou=students,dc=college,dc=test
-LDIF
+nano /tmp/base.ldif
+# Вписать в файл:
+#   dn: ou=students,dc=college,dc=test
+#   objectClass: organizationalUnit
+#   ou: students
+#
+#   dn: ou=staff,dc=college,dc=test
+#   objectClass: organizationalUnit
+#   ou: staff
+#
+#   dn: uid=student1,ou=students,dc=college,dc=test
+#   objectClass: inetOrgPerson
+#   objectClass: posixAccount
+#   cn: Ivan Ivanov
+#   sn: Ivanov
+#   uid: student1
+#   uidNumber: 2001
+#   gidNumber: 2001
+#   homeDirectory: /home/student1
+#   userPassword: {SSHA}dummy
+#
+#   dn: uid=teacher1,ou=staff,dc=college,dc=test
+#   objectClass: inetOrgPerson
+#   objectClass: posixAccount
+#   cn: Petr Petrov
+#   sn: Petrov
+#   uid: teacher1
+#   uidNumber: 2002
+#   gidNumber: 2002
+#   homeDirectory: /home/teacher1
+#
+#   dn: cn=group9sad,ou=students,dc=college,dc=test
+#   objectClass: groupOfNames
+#   cn: group9sad
+#   member: uid=student1,ou=students,dc=college,dc=test
 
 ldapadd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -f /tmp/base.ldif
 ldappasswd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -s 'Stud123!' "uid=student1,ou=students,dc=college,dc=test"
 
-# [REPLICA 192.168.10.20]
+# [REPLICA 192.168.1.2]
 apt update && DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
-ldapsearch -x -H ldap://192.168.10.10 -b "dc=college,dc=test" "(objectClass=*)" dn cn
+ldapsearch -x -H ldap://192.168.1.1 -b "dc=college,dc=test" "(objectClass=*)" dn cn
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [MASTER] Включение syncprov
-cat << 'LDIF' > /tmp/provider.ldif
-dn: cn=module{0},cn=config
-changetype: modify
-add: olcModuleLoad
-olcModuleLoad: syncprov
-
-dn: olcOverlay=syncprov,olcDatabase={1}mdb,cn=config
-changetype: add
-objectClass: olcOverlayConfig
-objectClass: olcSyncProvConfig
-olcOverlay: syncprov
-olcSpCheckpoint: 100 10
-olcSpSessionlog: 100
-LDIF
+nano /tmp/provider.ldif
+# Вписать в файл:
+#   dn: cn=module{0},cn=config
+#   changetype: modify
+#   add: olcModuleLoad
+#   olcModuleLoad: syncprov
+#
+#   dn: olcOverlay=syncprov,olcDatabase={1}mdb,cn=config
+#   changetype: add
+#   objectClass: olcOverlayConfig
+#   objectClass: olcSyncProvConfig
+#   olcOverlay: syncprov
+#   olcSpCheckpoint: 100 10
+#   olcSpSessionlog: 100
 ldapmodify -Y EXTERNAL -H ldapi:/// -f /tmp/provider.ldif
 
 # [REPLICA] Настроить домен college.test и включить syncrepl
 dpkg-reconfigure slapd
-cat << 'LDIF' > /tmp/consumer.ldif
-dn: olcDatabase={1}mdb,cn=config
-changetype: modify
-add: olcSyncrepl
-olcSyncrepl: rid=001 provider=ldap://192.168.10.10 type=refreshAndPersist retry="5 5 300 +" searchbase="dc=college,dc=test" bindmethod=simple binddn="cn=admin,dc=college,dc=test" credentials=AdminPass123!
--
-add: olcUpdateRef
-olcUpdateRef: ldap://192.168.10.10
-LDIF
+nano /tmp/consumer.ldif
+# Вписать в файл:
+#   dn: olcDatabase={1}mdb,cn=config
+#   changetype: modify
+#   add: olcSyncrepl
+#   olcSyncrepl: rid=001 provider=ldap://192.168.1.1 type=refreshAndPersist retry="5 5 300 +" searchbase="dc=college,dc=test" bindmethod=simple binddn="cn=admin,dc=college,dc=test" credentials=AdminPass123!
+#   -
+#   add: olcUpdateRef
+#   olcUpdateRef: ldap://192.168.1.1
 ldapmodify -Y EXTERNAL -H ldapi:/// -f /tmp/consumer.ldif
 
 # [MASTER] Добавление новой записи
-cat << 'LDIF' > /tmp/delta.ldif
-dn: uid=student2,ou=students,dc=college,dc=test
-objectClass: inetOrgPerson
-cn: Alexey Smirnov
-sn: Smirnov
-uid: student2
-LDIF
+nano /tmp/delta.ldif
+# Вписать в файл:
+#   dn: uid=student2,ou=students,dc=college,dc=test
+#   objectClass: inetOrgPerson
+#   cn: Alexey Smirnov
+#   sn: Smirnov
+#   uid: student2
 ldapadd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -f /tmp/delta.ldif
 
 # [REPLICA] Проверка синхронизации и режима read-only:
@@ -775,101 +773,111 @@ EOF
 
     8|08)
       echo "--- ЗАДАНИЕ 08: FreeRADIUS (аутентификация, Reject и два клиента) ---"
-      echo "Машины: 3 шт. (Debian 13) — RADIUS-srv (.10) + Client1 (.20) + Client2 (.30)"
-      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.10.0/24); для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 3 шт. (Debian 13) — RADIUS-srv (192.168.1.1) + Client1 (192.168.1.2) + Client2 (192.168.1.3)"
+      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.10.10]
+# [СЕРВЕР 192.168.1.1] 1. Установка FreeRADIUS
 apt update && apt install -y freeradius freeradius-utils
 
-cat << 'CFG' >> /etc/freeradius/3.0/clients.conf
-client lab-client1 {
-    ipaddr = 192.168.10.20
-    secret = SecretClient1
-    shortname = client1
-}
-client lab-client2 {
-    ipaddr = 192.168.10.30
-    secret = SecretClient2
-    shortname = client2
-}
-CFG
+# 2. Добавить двух клиентов в /etc/freeradius/3.0/clients.conf
+nano /etc/freeradius/3.0/clients.conf
+# Добавить в конец файла:
+#   client lab-client1 {
+#       ipaddr = 192.168.1.2
+#       secret = SecretClient1
+#       shortname = client1
+#   }
+#   client lab-client2 {
+#       ipaddr = 192.168.1.3
+#       secret = SecretClient2
+#       shortname = client2
+#   }
 
-sed -i '1i student1 Cleartext-Password := "RadPass123"\n\tReply-Message := "Welcome!"\n' /etc/freeradius/3.0/mods-config/files/authorize
-systemctl enable --now freeradius && systemctl restart freeradius
+# 3. Добавить тестового пользователя в самое начало файла authorize
+nano /etc/freeradius/3.0/mods-config/files/authorize
+# Вписать в самый верх файла:
+#   student1 Cleartext-Password := "RadPass123"
+#       Reply-Message := "Welcome!"
+
+# 4. Проверка конфига и запуск
+freeradius -CX
+systemctl enable --now freeradius
+systemctl restart freeradius
+
+# [КЛИЕНТ 1 — 192.168.1.2] Проверка входа
+apt update && apt install -y freeradius-utils
+radtest student1 RadPass123 192.168.1.1 0 SecretClient1
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР] Разделение по Client-Shortname и явный DEFAULT Reject
-cat << 'CFG' > /tmp/rad_rules
-student1 Cleartext-Password := "RadPass123", Client-Shortname == "client1"
-    Reply-Message := "Access granted via client1"
+# [СЕРВЕР 192.168.1.1] 1. Правила для 2 клиентов + запрет неизвестных
+nano /etc/freeradius/3.0/mods-config/files/authorize
+# Заменить верхние строки на:
+#   student1 Cleartext-Password := "RadPass123", Client-Shortname == "client1"
+#       Reply-Message := "Access granted via client1"
+#
+#   operator2 Cleartext-Password := "OpPass456", Client-Shortname == "client2"
+#       Reply-Message := "Operator access via client2 only"
+#
+#   DEFAULT Auth-Type := Reject
+#       Reply-Message := "Unknown user or forbidden NAS client"
 
-operator2 Cleartext-Password := "OpPass456", Client-Shortname == "client2"
-    Reply-Message := "Operator access via client2 only"
-
-DEFAULT Auth-Type := Reject
-    Reply-Message := "Unknown user or forbidden NAS client"
-
-CFG
-cat /etc/freeradius/3.0/mods-config/files/authorize >> /tmp/rad_rules
-mv /tmp/rad_rules /etc/freeradius/3.0/mods-config/files/authorize
-chown freerad:freerad /etc/freeradius/3.0/mods-config/files/authorize
-
-freeradius -XC | tail -n 15
-sed -i 's/auth = no/auth = yes/' /etc/freeradius/3.0/radiusd.conf
+# 2. Включить логирование попыток входа в radiusd.conf
+nano /etc/freeradius/3.0/radiusd.conf
+# Найти секцию log { ... } и поменять: auth = yes
+freeradius -CX
 systemctl restart freeradius
 
-# [КЛИЕНТ 1 .20]
-apt update && apt install -y freeradius-utils
-radtest student1 RadPass123 192.168.10.10 0 SecretClient1
-radtest unknown_user wrongpass 192.168.10.10 0 SecretClient1
-radtest operator2 OpPass456 192.168.10.10 0 SecretClient1
+# [КЛИЕНТ 1 — 192.168.1.2] Тест: разрешённый, неизвестный и чужой клиент
+radtest student1 RadPass123 192.168.1.1 0 SecretClient1
+radtest unknown_user wrongpass 192.168.1.1 0 SecretClient1
+radtest operator2 OpPass456 192.168.1.1 0 SecretClient1
 
-# [КЛИЕНТ 2 .30]
+# [КЛИЕНТ 2 — 192.168.1.3] Тест второго клиента
 apt update && apt install -y freeradius-utils
-radtest operator2 OpPass456 192.168.10.10 0 SecretClient2
+radtest operator2 OpPass456 192.168.1.1 0 SecretClient2
 
-# [СЕРВЕР] Журнал:
+# [СЕРВЕР] Просмотр журнала
 tail -n 30 /var/log/freeradius/radius.log
 EOF
-        echo "Защита: Правило DEFAULT Auth-Type := Reject отклоняет неизвестные учётки, а атрибут Client-Shortname разделяет доступ для разных NAS-клиентов."
+        echo "Защита: Правило DEFAULT Auth-Type := Reject отклоняет неизвестные учётки, а Client-Shortname разделяет доступ по клиентам (NAS)."
       fi
       ;;
 
     9|09)
       echo "--- ЗАДАНИЕ 09: Политика NAP (nftables) и IPsec-туннель strongSwan ---"
-      echo "Машины: 3 шт. (Debian 13) — Server (.10) + Admin-cli (.20) + Restricted-cli (.30)"
-      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.10.0/24); для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 3 шт. (Debian 13) — Server (.1) + Admin-cli (.2) + Restricted-cli (.3)"
+      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.10.10]
+# [СЕРВЕР 192.168.1.1]
 apt update && apt install -y nginx openssh-server nftables strongswan strongswan-swanctl tcpdump
 nano /var/www/html/index.html
 # Вписать: NAP + IPsec Server
 systemctl enable --now nginx ssh nftables
 
-cat << 'CFG' > /etc/nftables.conf
-#!/usr/sbin/nft -f
-flush ruleset
-table inet filter {
-  chain input {
-    type filter hook input priority 0; policy drop;
-    iif "lo" accept
-    ct state established,related accept
-    ip protocol icmp accept
-    ip saddr 192.168.10.20 tcp dport { 22, 80 } accept
-    ip saddr 192.168.10.30 tcp dport 80 accept
-    log prefix "NAP-DROP: " flags all counter drop
-  }
-  chain forward { type filter hook forward priority 0; policy drop; }
-  chain output { type filter hook output priority 0; policy accept; }
-}
-CFG
+nano /etc/nftables.conf
+# Вписать в файл:
+#   #!/usr/sbin/nft -f
+#   flush ruleset
+#   table inet filter {
+#     chain input {
+#       type filter hook input priority 0; policy drop;
+#       iif "lo" accept
+#       ct state established,related accept
+#       ip protocol icmp accept
+#       ip saddr 192.168.1.2 tcp dport { 22, 80 } accept
+#       ip saddr 192.168.1.3 tcp dport 80 accept
+#       log prefix "NAP-DROP: " flags all counter drop
+#     }
+#     chain forward { type filter hook forward priority 0; policy drop; }
+#     chain output { type filter hook output priority 0; policy accept; }
+#   }
 nft -f /etc/nftables.conf
 nft list ruleset
 EOF
@@ -877,60 +885,60 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР 192.168.10.10] Конфиг strongSwan
-cat << 'CFG' > /etc/swanctl/conf.d/ssh-ipsec.conf
-connections {
-  admin-ssh {
-    local_addrs = 192.168.10.10
-    remote_addrs = 192.168.10.20
-    local { auth = psk; id = srv.lab }
-    remote { auth = psk; id = admin.lab }
-    children {
-      ssh-only {
-        mode = transport
-        local_ts = 192.168.10.10/32[tcp/22]
-        remote_ts = 192.168.10.20/32[tcp]
-        esp_proposals = aes256-sha256-modp2048
-      }
-    }
-  }
-}
-secrets {
-  ike-admin {
-    id-1 = srv.lab
-    id-2 = admin.lab
-    secret = "SuperSecretLabKey2026!"
-  }
-}
-CFG
+# [СЕРВЕР 192.168.1.1] Конфиг strongSwan
+nano /etc/swanctl/conf.d/ssh-ipsec.conf
+# Вписать в файл:
+#   connections {
+#     admin-ssh {
+#       local_addrs = 192.168.1.1
+#       remote_addrs = 192.168.1.2
+#       local { auth = psk; id = srv.lab }
+#       remote { auth = psk; id = admin.lab }
+#       children {
+#         ssh-only {
+#           mode = transport
+#           local_ts = 192.168.1.1/32[tcp/22]
+#           remote_ts = 192.168.1.2/32[tcp]
+#           esp_proposals = aes256-sha256-modp2048
+#         }
+#       }
+#     }
+#   }
+#   secrets {
+#     ike-admin {
+#       id-1 = srv.lab
+#       id-2 = admin.lab
+#       secret = "SuperSecretLabKey2026!"
+#     }
+#   }
 
-# [АДМИН-КЛИЕНТ 192.168.10.20] Установка и зеркальный конфиг
+# [АДМИН-КЛИЕНТ 192.168.1.2] Установка и зеркальный конфиг
 apt update && apt install -y strongswan strongswan-swanctl
-cat << 'CFG' > /etc/swanctl/conf.d/ssh-ipsec.conf
-connections {
-  admin-ssh {
-    local_addrs = 192.168.10.20
-    remote_addrs = 192.168.10.10
-    local { auth = psk; id = admin.lab }
-    remote { auth = psk; id = srv.lab }
-    children {
-      ssh-only {
-        mode = transport
-        local_ts = 192.168.10.20/32[tcp]
-        remote_ts = 192.168.10.10/32[tcp/22]
-        esp_proposals = aes256-sha256-modp2048
-      }
-    }
-  }
-}
-secrets {
-  ike-admin {
-    id-1 = srv.lab
-    id-2 = admin.lab
-    secret = "SuperSecretLabKey2026!"
-  }
-}
-CFG
+nano /etc/swanctl/conf.d/ssh-ipsec.conf
+# Вписать в файл:
+#   connections {
+#     admin-ssh {
+#       local_addrs = 192.168.1.2
+#       remote_addrs = 192.168.1.1
+#       local { auth = psk; id = admin.lab }
+#       remote { auth = psk; id = srv.lab }
+#       children {
+#         ssh-only {
+#           mode = transport
+#           local_ts = 192.168.1.2/32[tcp]
+#           remote_ts = 192.168.1.1/32[tcp/22]
+#           esp_proposals = aes256-sha256-modp2048
+#         }
+#       }
+#     }
+#   }
+#   secrets {
+#     ike-admin {
+#       id-1 = srv.lab
+#       id-2 = admin.lab
+#       secret = "SuperSecretLabKey2026!"
+#     }
+#   }
 
 # [ОБА УЗЛА] Запуск и инициализация (инициация на клиенте)
 systemctl enable --now strongswan
@@ -938,25 +946,25 @@ swanctl --load-all
 # На клиенте: swanctl --initiate --child ssh-only
 
 # [СЕРВЕР] Разрешить SSH только внутри IPsec
-cat << 'CFG' > /etc/nftables.conf
-#!/usr/sbin/nft -f
-flush ruleset
-table inet filter {
-  chain input {
-    type filter hook input priority 0; policy drop;
-    iif "lo" accept
-    ct state established,related accept
-    ip protocol icmp accept
-    ip saddr 192.168.10.20 udp dport { 500, 4500 } accept
-    ip saddr 192.168.10.20 ip protocol esp accept
-    ip saddr 192.168.10.20 meta ipsec exists tcp dport 22 accept
-    ip saddr { 192.168.10.20, 192.168.10.30 } tcp dport 80 accept
-    log prefix "NAP-DROP: " flags all counter drop
-  }
-  chain forward { type filter hook forward priority 0; policy drop; }
-  chain output { type filter hook output priority 0; policy accept; }
-}
-CFG
+nano /etc/nftables.conf
+# Вписать в файл:
+#   #!/usr/sbin/nft -f
+#   flush ruleset
+#   table inet filter {
+#     chain input {
+#       type filter hook input priority 0; policy drop;
+#       iif "lo" accept
+#       ct state established,related accept
+#       ip protocol icmp accept
+#       ip saddr 192.168.1.2 udp dport { 500, 4500 } accept
+#       ip saddr 192.168.1.2 ip protocol esp accept
+#       ip saddr 192.168.1.2 meta ipsec exists tcp dport 22 accept
+#       ip saddr { 192.168.1.2, 192.168.1.3 } tcp dport 80 accept
+#       log prefix "NAP-DROP: " flags all counter drop
+#     }
+#     chain forward { type filter hook forward priority 0; policy drop; }
+#     chain output { type filter hook output priority 0; policy accept; }
+#   }
 nft -f /etc/nftables.conf
 
 # Проверка:
@@ -987,37 +995,39 @@ systemctl enable --now frr
 
 # [R1] Базовая настройка (ens3 -> R2: 10.0.12.1/30)
 hostnamectl set-hostname R1
-vtysh << 'VTY'
-configure terminal
-interface lo
- ip address 10.255.0.1/32
- ip ospf area 0
-interface ens3
- ip address 10.0.12.1/30
- ip ospf area 0
- ip ospf network point-to-point
-router ospf
- ospf router-id 1.1.1.1
-end
-write memory
-VTY
+vtysh
+# Внутри vtysh выполнить:
+#   configure terminal
+#   interface lo
+#    ip address 10.255.0.1/32
+#    ip ospf area 0
+#   interface ens3
+#    ip address 10.0.12.1/30
+#    ip ospf area 0
+#    ip ospf network point-to-point
+#   router ospf
+#    ospf router-id 1.1.1.1
+#   end
+#   write memory
+#   exit
 
 # [R2] Базовая настройка (ens3 -> R1: 10.0.12.2/30)
 hostnamectl set-hostname R2
-vtysh << 'VTY'
-configure terminal
-interface lo
- ip address 10.255.0.2/32
- ip ospf area 0
-interface ens3
- ip address 10.0.12.2/30
- ip ospf area 0
- ip ospf network point-to-point
-router ospf
- ospf router-id 2.2.2.2
-end
-write memory
-VTY
+vtysh
+# Внутри vtysh выполнить:
+#   configure terminal
+#   interface lo
+#    ip address 10.255.0.2/32
+#    ip ospf area 0
+#   interface ens3
+#    ip address 10.0.12.2/30
+#    ip ospf area 0
+#    ip ospf network point-to-point
+#   router ospf
+#    ospf router-id 2.2.2.2
+#   end
+#   write memory
+#   exit
 
 # Проверка на R1:
 vtysh -c "show ip ospf neighbor"
@@ -1029,51 +1039,54 @@ EOF
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [R1] Линк ens4 к R3 с cost 100
-vtysh << 'VTY'
-configure terminal
-interface ens4
- ip address 10.0.13.1/30
- ip ospf area 0
- ip ospf network point-to-point
- ip ospf cost 100
-end
-write memory
-VTY
+vtysh
+# Внутри vtysh выполнить:
+#   configure terminal
+#   interface ens4
+#    ip address 10.0.13.1/30
+#    ip ospf area 0
+#    ip ospf network point-to-point
+#    ip ospf cost 100
+#   end
+#   write memory
+#   exit
 
 # [R2] Линк ens4 к R3 с cost 100
-vtysh << 'VTY'
-configure terminal
-interface ens4
- ip address 10.0.23.2/30
- ip ospf area 0
- ip ospf network point-to-point
- ip ospf cost 100
-end
-write memory
-VTY
+vtysh
+# Внутри vtysh выполнить:
+#   configure terminal
+#   interface ens4
+#    ip address 10.0.23.2/30
+#    ip ospf area 0
+#    ip ospf network point-to-point
+#    ip ospf cost 100
+#   end
+#   write memory
+#   exit
 
 # [R3] Оба интерфейса (ens3 -> R1, ens4 -> R2)
 hostnamectl set-hostname R3
-vtysh << 'VTY'
-configure terminal
-interface lo
- ip address 10.255.0.3/32
- ip ospf area 0
-interface ens3
- ip address 10.0.13.2/30
- ip ospf area 0
- ip ospf network point-to-point
- ip ospf cost 100
-interface ens4
- ip address 10.0.23.1/30
- ip ospf area 0
- ip ospf network point-to-point
- ip ospf cost 100
-router ospf
- ospf router-id 3.3.3.3
-end
-write memory
-VTY
+vtysh
+# Внутри vtysh выполнить:
+#   configure terminal
+#   interface lo
+#    ip address 10.255.0.3/32
+#    ip ospf area 0
+#   interface ens3
+#    ip address 10.0.13.2/30
+#    ip ospf area 0
+#    ip ospf network point-to-point
+#    ip ospf cost 100
+#   interface ens4
+#    ip address 10.0.23.1/30
+#    ip ospf area 0
+#    ip ospf network point-to-point
+#    ip ospf cost 100
+#   router ospf
+#    ospf router-id 3.3.3.3
+#   end
+#   write memory
+#   exit
 
 # Тест отказа на R1:
 traceroute -n 10.255.0.2
@@ -1090,27 +1103,29 @@ EOF
 
     11)
       echo "--- ЗАДАНИЕ 11: Сервер печати CUPS, виртуальный PDF-принтер и права ---"
-      echo "Машины: 2 шт. (Debian 13) — Print-server (192.168.10.10/24) + Client (192.168.10.20/24)"
-      echo "Схема: Print-server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — Print-server (192.168.1.1/24) + Client (192.168.1.2/24)"
+      echo "Схема: Print-server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [PRINT-SERVER 192.168.10.10]
+# [PRINT-SERVER 192.168.1.1]
 apt update && apt install -y cups cups-client printer-driver-cups-pdf
 systemctl enable --now cups
 cupsctl --remote-any --share-printers
-sed -i 's/^Listen localhost:631/Port 631/' /etc/cups/cupsd.conf
+nano /etc/cups/cupsd.conf
+# Заменить Listen localhost:631 на: Port 631
+# В блоке <Location /> добавить: Allow all
 systemctl restart cups
 
 lpadmin -p PDF_Lab -E -v cups-pdf:/ -m lsb/usr/cups-pdf/CUPS-PDF_opt.ppd -o printer-is-shared=true
 lpstat -p -d
 
-# [КЛИЕНТ 192.168.10.20]
+# [КЛИЕНТ 192.168.1.2]
 apt update && apt install -y cups-client
 nano ~/doc_test.txt
 # Вписать: Тестовый документ на печать — Студент И.И. 9САД-2.24
-lp -h 192.168.10.10:631 -d PDF_Lab ~/doc_test.txt
-lpstat -h 192.168.10.10:631 -o
+lp -h 192.168.1.1:631 -d PDF_Lab ~/doc_test.txt
+lpstat -h 192.168.1.1:631 -o
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
@@ -1124,7 +1139,8 @@ useradd -m -s /bin/bash -G print_ops poper1
 useradd -m -s /bin/bash pdenied1
 
 lpadmin -p PDF_Lab -u allow:@print_users,@print_ops
-sed -i 's/^SystemGroup.*/SystemGroup lpadmin print_ops/' /etc/cups/cups-files.conf
+nano /etc/cups/cups-files.conf
+# В строке SystemGroup добавить print_ops: SystemGroup lpadmin print_ops
 systemctl restart cups
 
 su puser1 -c "lp -d PDF_Lab /etc/hostname"
@@ -1194,22 +1210,22 @@ EOF
 
     13)
       echo "--- ЗАДАНИЕ 13: Apache2 (VirtualHost, access.log и error.log) ---"
-      echo "Машины: 2 шт. (Debian 13) — Web-server (192.168.10.10/24) + Client (192.168.10.20/24)"
-      echo "Схема: Web-server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — Web-server (192.168.1.1/24) + Client (192.168.1.2/24)"
+      echo "Схема: Web-server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.10.10]
+# [СЕРВЕР 192.168.1.1]
 apt update && apt install -y apache2
 mkdir -p /var/www/site1 /var/www/site2
-cat << 'HTML' > /var/www/site1/index.html
-<!DOCTYPE html><html lang="ru"><meta charset="utf-8">
-<body><h1>Сайт №1 — Студент И.И. 9САД-2.24</h1></body></html>
-HTML
-cat << 'HTML' > /var/www/site2/index.html
-<!DOCTYPE html><html lang="ru"><meta charset="utf-8">
-<body><h1>Сайт №2 — Второй виртуальный хост</h1></body></html>
-HTML
+nano /var/www/site1/index.html
+# Вписать в файл:
+#   <!DOCTYPE html><html lang="ru"><meta charset="utf-8">
+#   <body><h1>Сайт №1 — Студент И.И. 9САД-2.24</h1></body></html>
+nano /var/www/site2/index.html
+# Вписать в файл:
+#   <!DOCTYPE html><html lang="ru"><meta charset="utf-8">
+#   <body><h1>Сайт №2 — Второй виртуальный хост</h1></body></html>
 chown -R www-data:www-data /var/www/site1 /var/www/site2
 EOF
       if [[ "$mode" == "2" ]]; then
@@ -1217,32 +1233,32 @@ EOF
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [СЕРВЕР] Два VirtualHost с отдельными журналами
-cat << 'CFG' > /etc/apache2/sites-available/site1.lab.conf
-<VirtualHost *:80>
-    ServerName site1.lab
-    DocumentRoot /var/www/site1
-    ErrorLog ${APACHE_LOG_DIR}/site1_error.log
-    CustomLog ${APACHE_LOG_DIR}/site1_access.log combined
-</VirtualHost>
-CFG
+nano /etc/apache2/sites-available/site1.lab.conf
+# Вписать в файл:
+#   <VirtualHost *:80>
+#       ServerName site1.lab
+#       DocumentRoot /var/www/site1
+#       ErrorLog ${APACHE_LOG_DIR}/site1_error.log
+#       CustomLog ${APACHE_LOG_DIR}/site1_access.log combined
+#   </VirtualHost>
 
-cat << 'CFG' > /etc/apache2/sites-available/site2.lab.conf
-<VirtualHost *:80>
-    ServerName site2.lab
-    DocumentRoot /var/www/site2
-    ErrorLog ${APACHE_LOG_DIR}/site2_error.log
-    CustomLog ${APACHE_LOG_DIR}/site2_access.log combined
-</VirtualHost>
-CFG
+nano /etc/apache2/sites-available/site2.lab.conf
+# Вписать в файл:
+#   <VirtualHost *:80>
+#       ServerName site2.lab
+#       DocumentRoot /var/www/site2
+#       ErrorLog ${APACHE_LOG_DIR}/site2_error.log
+#       CustomLog ${APACHE_LOG_DIR}/site2_access.log combined
+#   </VirtualHost>
 
 a2dissite 000-default.conf
 a2ensite site1.lab.conf site2.lab.conf
 apache2ctl configtest && apache2ctl -S
 systemctl reload apache2
 
-# [КЛИЕНТ 192.168.10.20]
+# [КЛИЕНТ 192.168.1.2]
 nano /etc/hosts
-# Добавить строку: 192.168.10.10 site1.lab site2.lab
+# Добавить строку: 192.168.1.1 site1.lab site2.lab
 curl -s http://site1.lab
 curl -s http://site2.lab
 curl -I http://site2.lab/missing_page
@@ -1258,41 +1274,41 @@ EOF
 
     14)
       echo "--- ЗАДАНИЕ 14: Обратный прокси Nginx (HTTP -> HTTPS с TLS и SAN) ---"
-      echo "Машины: 3 шт. (Debian 13) — Backend (.10:8080) + Proxy-Nginx (.20) + Client (.30)"
-      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.10.0/24); для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 3 шт. (Debian 13) — Backend (.1:8080) + Proxy-Nginx (.2) + Client (.3)"
+      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [BACKEND 192.168.10.10]
+# [BACKEND 192.168.1.1]
 mkdir -p /srv/backend
 nano /srv/backend/index.html
 # Вписать: <h1>Backend App</h1>
-cat << 'CFG' > /etc/systemd/system/backend-http.service
-[Unit]
-Description=Simple Python Backend on 8080
-[Service]
-WorkingDirectory=/srv/backend
-ExecStart=/usr/bin/python3 -m http.server 8080
-Restart=always
-[Install]
-WantedBy=multi-user.target
-CFG
+nano /etc/systemd/system/backend-http.service
+# Вписать в файл:
+#   [Unit]
+#   Description=Simple Python Backend on 8080
+#   [Service]
+#   WorkingDirectory=/srv/backend
+#   ExecStart=/usr/bin/python3 -m http.server 8080
+#   Restart=always
+#   [Install]
+#   WantedBy=multi-user.target
 systemctl daemon-reload && systemctl enable --now backend-http.service
 
-# [PROXY 192.168.10.20]
+# [PROXY 192.168.1.2]
 apt update && apt install -y nginx openssl
-cat << 'CFG' > /etc/nginx/sites-available/app-proxy
-server {
-    listen 80;
-    server_name app.lab.local;
-    location / {
-        proxy_pass http://192.168.10.10:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    }
-}
-CFG
+nano /etc/nginx/sites-available/app-proxy
+# Вписать в файл:
+#   server {
+#       listen 80;
+#       server_name app.lab.local;
+#       location / {
+#           proxy_pass http://192.168.1.1:8080;
+#           proxy_set_header Host $host;
+#           proxy_set_header X-Real-IP $remote_addr;
+#           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+#       }
+#   }
 rm -f /etc/nginx/sites-enabled/default
 ln -sf /etc/nginx/sites-available/app-proxy /etc/nginx/sites-enabled/app-proxy
 nginx -t && systemctl reload nginx
@@ -1301,41 +1317,43 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [PROXY 192.168.10.20] TLS с SAN и редирект 80 -> 443
+# [PROXY 192.168.1.2] TLS с SAN и редирект 80 -> 443
 mkdir -p /etc/nginx/ssl
 openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
   -keyout /etc/nginx/ssl/app.key -out /etc/nginx/ssl/app.crt \
   -subj "/CN=app.lab.local" \
-  -addext "subjectAltName=DNS:app.lab.local,IP:192.168.10.20"
+  -addext "subjectAltName=DNS:app.lab.local,IP:192.168.1.2"
 
-cat << 'CFG' > /etc/nginx/sites-available/app-proxy
-server {
-    listen 80;
-    server_name app.lab.local;
-    return 301 https://$host$request_uri;
-}
-server {
-    listen 443 ssl;
-    server_name app.lab.local;
-    ssl_certificate /etc/nginx/ssl/app.crt;
-    ssl_certificate_key /etc/nginx/ssl/app.key;
-    ssl_protocols TLSv1.2 TLSv1.3;
-    access_log /var/log/nginx/app_access.log;
-    error_log /var/log/nginx/app_error.log;
-    location / {
-        proxy_pass http://192.168.10.10:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-Proto https;
-    }
-}
-CFG
+nano /etc/nginx/sites-available/app-proxy
+# Вписать в файл:
+#   server {
+#       listen 80;
+#       server_name app.lab.local;
+#       return 301 https://$host$request_uri;
+#   }
+#   server {
+#       listen 443 ssl;
+#       server_name app.lab.local;
+#       ssl_certificate /etc/nginx/ssl/app.crt;
+#       ssl_certificate_key /etc/nginx/ssl/app.key;
+#       ssl_protocols TLSv1.2 TLSv1.3;
+#       access_log /var/log/nginx/app_access.log;
+#       error_log /var/log/nginx/app_error.log;
+#       location / {
+#           proxy_pass http://192.168.1.1:8080;
+#           proxy_set_header Host $host;
+#           proxy_set_header X-Real-IP $remote_addr;
+#           proxy_set_header X-Forwarded-Proto https;
+#       }
+#   }
 nginx -t && systemctl reload nginx
 
-# [КЛИЕНТ 192.168.10.30]
+# [КЛИЕНТ 192.168.1.3]
 nano /etc/hosts
-# Добавить строку: 192.168.10.20 app.lab.local
-scp root@192.168.10.20:/etc/nginx/ssl/app.crt /usr/local/share/ca-certificates/app-lab.crt
+# Добавить строку: 192.168.1.2 app.lab.local
+# На PROXY сделать копию в /tmp: cp /etc/nginx/ssl/app.crt /tmp/app.crt
+# На КЛИЕНТЕ забрать через обычного пользователя (например sshuser):
+scp sshuser@192.168.1.2:/tmp/app.crt /usr/local/share/ca-certificates/app-lab.crt
 update-ca-certificates
 curl -I http://app.lab.local
 curl -sS https://app.lab.local
@@ -1346,84 +1364,88 @@ EOF
 
     15)
       echo "--- ЗАДАНИЕ 15: MariaDB (связанные таблицы, мин. права и удалённый доступ) ---"
-      echo "Машины: 2 шт. (Debian 13) — DB-server (192.168.10.10/24) + App-client (192.168.10.20/24)"
-      echo "Схема: DB-server(ens3) <-> App-client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — DB-server (192.168.1.1/24) + App-client (192.168.1.2/24)"
+      echo "Схема: DB-server(ens3) <-> App-client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [DB-SERVER 192.168.10.10]
+# [DB-SERVER 192.168.1.1]
 apt update && apt install -y mariadb-server
 systemctl enable --now mariadb
 
-mariadb << 'SQL'
-CREATE DATABASE lab_accounting CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE lab_accounting;
-
-CREATE TABLE departments (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(100) NOT NULL
-);
-
-CREATE TABLE employees (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  full_name VARCHAR(120) NOT NULL,
-  dept_id INT NOT NULL,
-  role VARCHAR(60),
-  FOREIGN KEY (dept_id) REFERENCES departments(id)
-);
-
-INSERT INTO departments (name) VALUES ('Сетевое администрирование'), ('Информационная безопасность');
-INSERT INTO employees (full_name, dept_id, role) VALUES
-  ('Студент И.И. 9САД-2.24', 1, 'Системный администратор'),
-  ('Иванов А.А.', 2, 'Инженер ИБ');
-
-SELECT e.id, e.full_name, d.name AS department, e.role
-FROM employees e JOIN departments d ON e.dept_id = d.id;
-SQL
+mariadb
+# Внутри SQL-консоли выполнить:
+#   CREATE DATABASE lab_accounting CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+#   USE lab_accounting;
+#
+#   CREATE TABLE departments (
+#     id INT AUTO_INCREMENT PRIMARY KEY,
+#     name VARCHAR(100) NOT NULL
+#   );
+#
+#   CREATE TABLE employees (
+#     id INT AUTO_INCREMENT PRIMARY KEY,
+#     full_name VARCHAR(120) NOT NULL,
+#     dept_id INT NOT NULL,
+#     role VARCHAR(60),
+#     FOREIGN KEY (dept_id) REFERENCES departments(id)
+#   );
+#
+#   INSERT INTO departments (name) VALUES ('Сетевое администрирование'), ('Информационная безопасность');
+#   INSERT INTO employees (full_name, dept_id, role) VALUES
+#     ('Студент И.И. 9САД-2.24', 1, 'Системный администратор'),
+#     ('Иванов А.А.', 2, 'Инженер ИБ');
+#
+#   SELECT e.id, e.full_name, d.name AS department, e.role
+#   FROM employees e JOIN departments d ON e.dept_id = d.id;
+#   EXIT;
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [DB-SERVER] Сетевой доступ и пользователь с минимальными правами
-sed -i 's/^bind-address.*/bind-address = 192.168.10.10/' /etc/mysql/mariadb.conf.d/50-server.cnf
+nano /etc/mysql/mariadb.conf.d/50-server.cnf
+# Найти строку bind-address и поменять на: bind-address = 0.0.0.0
 systemctl restart mariadb
 ss -tlnp | grep 3306
 
-mariadb << 'SQL'
-CREATE USER 'appuser'@'192.168.10.20' IDENTIFIED BY 'AppPass123!';
-GRANT SELECT, INSERT, UPDATE ON lab_accounting.* TO 'appuser'@'192.168.10.20';
-FLUSH PRIVILEGES;
-SHOW GRANTS FOR 'appuser'@'192.168.10.20';
-SQL
+mariadb
+# Внутри SQL-консоли выполнить:
+#   CREATE USER 'appuser'@'192.168.1.2' IDENTIFIED BY 'AppPass123!';
+#   GRANT SELECT, INSERT, UPDATE ON lab_accounting.* TO 'appuser'@'192.168.1.2';
+#   FLUSH PRIVILEGES;
+#   SHOW GRANTS FOR 'appuser'@'192.168.1.2';
+#   EXIT;
 
-# [APP-CLIENT 192.168.10.20]
+# [APP-CLIENT 192.168.1.2]
 apt update && apt install -y mariadb-client
-mariadb -h 192.168.10.10 -u appuser -pAppPass123! lab_accounting -e "SELECT * FROM employees; INSERT INTO employees (full_name, dept_id, role) VALUES ('Петров П.П.', 1, 'Стажёр'); UPDATE employees SET role='Ведущий админ' WHERE id=1;"
-mariadb -h 192.168.10.10 -u appuser -pAppPass123! lab_accounting -e "DROP TABLE employees;"
-mariadb -h 192.168.10.10 -u appuser -pAppPass123! -e "CREATE USER 'hack'@'%' IDENTIFIED BY '123';"
+mariadb -h 192.168.1.1 -u appuser -pAppPass123! lab_accounting -e "SELECT * FROM employees; INSERT INTO employees (full_name, dept_id, role) VALUES ('Петров П.П.', 1, 'Стажёр'); UPDATE employees SET role='Ведущий админ' WHERE id=1;"
+mariadb -h 192.168.1.1 -u appuser -pAppPass123! lab_accounting -e "DROP TABLE employees;"
+mariadb -h 192.168.1.1 -u appuser -pAppPass123! -e "CREATE USER 'hack'@'%' IDENTIFIED BY '123';"
 EOF
-        echo "Защита: Принцип наименьших привилегий: привязка учётной записи к IP клиента ('appuser'@'192.168.10.20') и выдача только SELECT, INSERT, UPDATE без DDL."
+        echo "Защита: Принцип наименьших привилегий: привязка учётной записи к IP клиента ('appuser'@'192.168.1.2') и выдача только SELECT, INSERT, UPDATE без DDL."
       fi
       ;;
 
     16)
       echo "--- ЗАДАНИЕ 16: Moodle на Debian 13 (MariaDB, Apache + PHP) ---"
-      echo "Машины: 2 шт. (Debian 13) — Moodle-server (192.168.10.10/24) + Client с браузером (.20)"
-      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt/Moodle — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — Moodle-server (192.168.1.1/24) + Client с браузером (.2)"
+      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt/Moodle — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.10.10]
+# [СЕРВЕР 192.168.1.1]
 apt update && apt install -y mariadb-server apache2 libapache2-mod-php php php-mysql php-curl php-gd php-intl php-mbstring php-xml php-zip php-cli php-soap php-opcache git unzip
 systemctl enable --now mariadb apache2
 
-mariadb << 'SQL'
-CREATE DATABASE moodle DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'moodleuser'@'localhost' IDENTIFIED BY 'MoodlePass123!';
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, CREATE TEMPORARY TABLES, DROP, INDEX, ALTER ON moodle.* TO 'moodleuser'@'localhost';
-FLUSH PRIVILEGES;
-SQL
+mariadb
+# Внутри SQL-консоли выполнить:
+#   CREATE DATABASE moodle DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+#   CREATE USER 'moodleuser'@'localhost' IDENTIFIED BY 'MoodlePass123!';
+#   GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, CREATE TEMPORARY TABLES, DROP, INDEX, ALTER ON moodle.* TO 'moodleuser'@'localhost';
+#   FLUSH PRIVILEGES;
+#   EXIT;
 mariadb -u moodleuser -pMoodlePass123! moodle -e "SHOW TABLES; SELECT CURRENT_USER();"
 EOF
       if [[ "$mode" == "2" ]]; then
@@ -1431,30 +1453,30 @@ EOF
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [СЕРВЕР] Настройка PHP, распаковка Moodle и VirtualHost
-PHP_INI=$(php -r "echo php_ini_loaded_file();" | sed 's|/cli/|/apache2/|')
-sed -i 's/^;*max_input_vars.*/max_input_vars = 5000/' "$PHP_INI"
+nano /etc/php/8.4/apache2/php.ini
+# Найти (Ctrl+W) max_input_vars, раскомментировать и задать: max_input_vars = 5000
 
 # git clone -b MOODLE_405_STABLE --depth 1 https://github.com/moodle/moodle.git /var/www/html/moodle
 mkdir -p /var/moodledata
 chown -R www-data:www-data /var/www/html/moodle /var/moodledata
 chmod 750 /var/moodledata
 
-cat << 'CFG' > /etc/apache2/sites-available/moodle.conf
-<VirtualHost *:80>
-    DocumentRoot /var/www/html/moodle
-    <Directory /var/www/html/moodle>
-        AllowOverride All
-        Require all granted
-    </Directory>
-    ErrorLog ${APACHE_LOG_DIR}/moodle_error.log
-    CustomLog ${APACHE_LOG_DIR}/moodle_access.log combined
-</VirtualHost>
-CFG
+nano /etc/apache2/sites-available/moodle.conf
+# Вписать в файл:
+#   <VirtualHost *:80>
+#       DocumentRoot /var/www/html/moodle
+#       <Directory /var/www/html/moodle>
+#           AllowOverride All
+#           Require all granted
+#       </Directory>
+#       ErrorLog ${APACHE_LOG_DIR}/moodle_error.log
+#       CustomLog ${APACHE_LOG_DIR}/moodle_access.log combined
+#   </VirtualHost>
 
 a2dissite 000-default.conf && a2ensite moodle.conf
 apache2ctl configtest && systemctl reload apache2
 
-# После завершения мастера в браузере (http://192.168.10.10) и создания курса:
+# После завершения мастера в браузере (http://192.168.1.1) и создания курса:
 systemctl restart mariadb apache2
 systemctl is-active mariadb apache2
 mariadb -u moodleuser -pMoodlePass123! moodle -e "SELECT id, fullname FROM mdl_course;"
@@ -1465,21 +1487,21 @@ EOF
 
     17)
       echo "--- ЗАДАНИЕ 17: Docker (контейнер, сборка образа и save/load) ---"
-      echo "Машины: 2 шт. (Debian 13) — Node1 (192.168.10.10/24) + Node2 (192.168.10.20/24)"
-      echo "Схема: Node1(ens3) <-> Node2(ens3) в сети 192.168.10.0/24; для apt/Docker — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — Node1 (192.168.1.1/24) + Node2 (192.168.1.2/24)"
+      echo "Схема: Node1(ens3) <-> Node2(ens3) в сети 192.168.1.0/24; для apt/Docker — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [NODE 1 192.168.10.10]
+# [NODE 1 192.168.1.1]
 apt update && apt install -y docker.io
 systemctl enable --now docker
 
 mkdir -p /opt/myweb
-cat << 'HTML' > /opt/myweb/index.html
-<!DOCTYPE html>
-<html lang="ru"><meta charset="utf-8">
-<body><h1>Docker Lab — Студент И.И. 9САД-2.24</h1></body></html>
-HTML
+nano /opt/myweb/index.html
+# Вписать в файл:
+#   <!DOCTYPE html>
+#   <html lang="ru"><meta charset="utf-8">
+#   <body><h1>Docker Lab — Студент И.И. 9САД-2.24</h1></body></html>
 
 docker run -d --name web-base -p 8080:80 -v /opt/myweb:/usr/share/nginx/html:ro nginx:alpine
 docker ps
@@ -1490,22 +1512,22 @@ EOF
         cat << 'EOF'
 # [NODE 1] Сборка образа и экспорт в tar
 cd /opt/myweb
-cat << 'DOCKER' > Dockerfile
-FROM nginx:alpine
-COPY index.html /usr/share/nginx/html/index.html
-EXPOSE 80
-DOCKER
+nano Dockerfile
+# Вписать в файл:
+#   FROM nginx:alpine
+#   COPY index.html /usr/share/nginx/html/index.html
+#   EXPOSE 80
 
 docker build -t lab-web:1.0 .
 docker save -o /tmp/lab-web-1.0.tar lab-web:1.0
-scp /tmp/lab-web-1.0.tar root@192.168.10.20:/tmp/
+scp /tmp/lab-web-1.0.tar sshuser@192.168.1.2:/tmp/
 
-# [NODE 2 192.168.10.20] Импорт и запуск
+# [NODE 2 192.168.1.2] Импорт и запуск
 apt update && apt install -y docker.io
 systemctl enable --now docker
 docker load -i /tmp/lab-web-1.0.tar
 docker run -d --name web-imported --restart unless-stopped -p 8081:80 lab-web:1.0
-curl -s http://192.168.10.20:8081
+curl -s http://192.168.1.2:8081
 EOF
         echo "Защита: docker save выгружает все слои образа и метаданные в tar-архив, а docker load импортирует их на изолированном хосте без реестра."
       fi
@@ -1513,8 +1535,8 @@ EOF
 
     18)
       echo "--- ЗАДАНИЕ 18: Docker Compose (одиночный контейнер и веб-приложение с публикацией порта) ---"
-      echo "Машины: 2 шт. (Debian 13) — Docker-server (192.168.10.10/24) + Client (192.168.10.20/24)"
-      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt/Docker — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — Docker-server (192.168.1.1/24) + Client (192.168.1.2/24)"
+      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt/Docker — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1525,13 +1547,13 @@ docker compose version
 
 # 2. Базовый compose.yaml с одним контейнером из готового образа
 mkdir -p /opt/compose-lab && cd /opt/compose-lab
-cat << 'CFG' > compose.yaml
-services:
-  base_app:
-    image: nginx:alpine
-    container_name: lab_base_nginx
-    restart: unless-stopped
-CFG
+nano compose.yaml
+# Вписать в файл:
+#   services:
+#     base_app:
+#       image: nginx:alpine
+#       container_name: lab_base_nginx
+#       restart: unless-stopped
 
 docker compose up -d
 docker compose ps
@@ -1544,37 +1566,37 @@ EOF
 # 1. Подготовка веб-страницы с фамилией студента и публикация порта 8080
 cd /opt/compose-lab
 mkdir -p /opt/compose-lab/html
-cat << 'HTML' > /opt/compose-lab/html/index.html
-<!DOCTYPE html>
-<html lang="ru"><meta charset="utf-8">
-<body>
-  <h1>Docker Compose Web App</h1>
-  <p>Выполнил: Студент И.И. 9САД-2.24</p>
-</body></html>
-HTML
+nano /opt/compose-lab/html/index.html
+# Вписать в файл:
+#   <!DOCTYPE html>
+#   <html lang="ru"><meta charset="utf-8">
+#   <body>
+#     <h1>Docker Compose Web App</h1>
+#     <p>Выполнил: Студент И.И. 9САД-2.24</p>
+#   </body></html>
 
-cat << 'CFG' > compose.yaml
-services:
-  web:
-    image: nginx:alpine
-    container_name: lab_web_app
-    restart: unless-stopped
-    ports:
-      - "8080:80"
-    volumes:
-      - ./html:/usr/share/nginx/html:ro
-    networks:
-      - app_net
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-
-networks:
-  app_net:
-    driver: bridge
-CFG
+nano compose.yaml
+# Вписать в файл:
+#   services:
+#     web:
+#       image: nginx:alpine
+#       container_name: lab_web_app
+#       restart: unless-stopped
+#       ports:
+#         - "8080:80"
+#       volumes:
+#         - ./html:/usr/share/nginx/html:ro
+#       networks:
+#         - app_net
+#       healthcheck:
+#         test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+#         interval: 10s
+#         timeout: 5s
+#         retries: 3
+#
+#   networks:
+#     app_net:
+#       driver: bridge
 
 docker compose down
 docker compose up -d
@@ -1582,7 +1604,7 @@ docker compose ps
 docker inspect --format='{{.Name}}: {{.State.Health.Status}}' lab_web_app
 
 # [КЛИЕНТ] 2. Проверка доступа к веб-приложению по сети (подставить IP сервера):
-# curl -s http://192.168.10.10:8080
+# curl -s http://192.168.1.1:8080
 curl -s http://127.0.0.1:8080
 docker compose logs --tail=20 web
 EOF
@@ -1592,31 +1614,36 @@ EOF
 
     19)
       echo "--- ЗАДАНИЕ 19: Ansible (inventory, playbook для Nginx и идемпотентность) ---"
-      echo "Машины: 2 шт. (Debian 13) — Control (192.168.10.10/24) + Managed (192.168.10.20/24)"
-      echo "Схема: Control(ens3) <-> Managed(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — Control (192.168.1.1/24) + Managed (192.168.1.2/24)"
+      echo "Схема: Control(ens3) <-> Managed(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [MANAGED 192.168.10.20]
-apt update && apt install -y openssh-server python3
+# [MANAGED 192.168.1.2] SSH, sudo и пользователь sshuser
+apt update && apt install -y openssh-server python3 sudo
+useradd -m -s /bin/bash sshuser
+passwd sshuser
+usermod -aG sudo sshuser
+visudo
+# Добавить в конец: sshuser ALL=(ALL:ALL) NOPASSWD: ALL
 systemctl enable --now ssh
 
-# [CONTROL 192.168.10.10]
+# [CONTROL 192.168.1.1]
 apt update && apt install -y ansible openssh-client
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
-ssh-copy-id root@192.168.10.20
+ssh-copy-id sshuser@192.168.1.2
 
 mkdir -p ~/ansible-nginx && cd ~/ansible-nginx
-cat << 'CFG' > ansible.cfg
-[defaults]
-inventory = ./inventory.ini
-host_key_checking = False
-CFG
+nano ansible.cfg
+# Вписать в файл:
+#   [defaults]
+#   inventory = ./inventory.ini
+#   host_key_checking = False
 
-cat << 'CFG' > inventory.ini
-[web]
-node1 ansible_host=192.168.10.20 ansible_user=root
-CFG
+nano inventory.ini
+# Вписать в файл:
+#   [web]
+#   node1 ansible_host=192.168.1.2 ansible_user=sshuser
 
 ansible web -m ping
 EOF
@@ -1625,51 +1652,51 @@ EOF
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [CONTROL] Шаблон и playbook
-cat << 'CFG' > index.html.j2
-<!DOCTYPE html>
-<html lang="ru"><head><meta charset="utf-8"><title>Ansible Lab</title></head>
-<body>
-<h1>Ansible Web Node — Студент И.И. 9САД-2.24</h1>
-<p>Хост: {{ inventory_hostname }} ({{ ansible_default_ipv4.address }})</p>
-</body></html>
-CFG
+nano index.html.j2
+# Вписать в файл:
+#   <!DOCTYPE html>
+#   <html lang="ru"><head><meta charset="utf-8"><title>Ansible Lab</title></head>
+#   <body>
+#   <h1>Ansible Web Node — Студент И.И. 9САД-2.24</h1>
+#   <p>Хост: {{ inventory_hostname }} ({{ ansible_default_ipv4.address }})</p>
+#   </body></html>
 
-cat << 'CFG' > deploy_nginx.yml
----
-- name: Deploy Nginx with custom page
-  hosts: web
-  become: true
-  tasks:
-    - name: Install nginx package
-      ansible.builtin.package:
-        name: nginx
-        state: present
-
-    - name: Deploy custom index page
-      ansible.builtin.template:
-        src: index.html.j2
-        dest: /var/www/html/index.html
-        owner: www-data
-        group: www-data
-        mode: '0644'
-      notify: Reload nginx
-
-    - name: Ensure nginx is started and enabled
-      ansible.builtin.service:
-        name: nginx
-        state: started
-        enabled: true
-
-  handlers:
-    - name: Reload nginx
-      ansible.builtin.service:
-        name: nginx
-        state: reloaded
-CFG
+nano deploy_nginx.yml
+# Вписать в файл:
+#   ---
+#   - name: Deploy Nginx with custom page
+#     hosts: web
+#     become: true
+#     tasks:
+#       - name: Install nginx package
+#         ansible.builtin.package:
+#           name: nginx
+#           state: present
+#
+#       - name: Deploy custom index page
+#         ansible.builtin.template:
+#           src: index.html.j2
+#           dest: /var/www/html/index.html
+#           owner: www-data
+#           group: www-data
+#           mode: '0644'
+#         notify: Reload nginx
+#
+#       - name: Ensure nginx is started and enabled
+#         ansible.builtin.service:
+#           name: nginx
+#           state: started
+#           enabled: true
+#
+#     handlers:
+#       - name: Reload nginx
+#         ansible.builtin.service:
+#           name: nginx
+#           state: reloaded
 
 ansible-playbook deploy_nginx.yml
 ansible-playbook deploy_nginx.yml
-curl -s http://192.168.10.20
+curl -s http://192.168.1.2
 EOF
         echo "Защита: Идемпотентность: повторный запуск playbook на уже настроенной системе даёт changed=0 и не перезапускает службу без необходимости."
       fi
@@ -1677,59 +1704,59 @@ EOF
 
     20)
       echo "--- ЗАДАНИЕ 20: Межсетевой экран nftables (policy drop, SSH и логирование) ---"
-      echo "Машины: 3 шт. (Debian 13) — Server (.10) + Admin-cli (.20) + Regular-cli (.30)"
-      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.10.0/24); для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 3 шт. (Debian 13) — Server (.1) + Admin-cli (.2) + Regular-cli (.3)"
+      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.10.10]
+# [СЕРВЕР 192.168.1.1]
 apt update && apt install -y nftables nginx openssh-server
 nano /var/www/html/index.html
 # Вписать: Firewall Test
 systemctl enable --now nginx ssh nftables
 
-cat << 'CFG' > /etc/nftables.conf
-#!/usr/sbin/nft -f
-flush ruleset
-table inet filter {
-  chain input {
-    type filter hook input priority 0; policy drop;
-    iif "lo" accept
-    ct state established,related accept
-    ct state invalid drop
-    ip protocol icmp accept
-    tcp dport { 22, 80 } accept
-  }
-  chain forward { type filter hook forward priority 0; policy drop; }
-  chain output { type filter hook output priority 0; policy accept; }
-}
-CFG
+nano /etc/nftables.conf
+# Вписать в файл:
+#   #!/usr/sbin/nft -f
+#   flush ruleset
+#   table inet filter {
+#     chain input {
+#       type filter hook input priority 0; policy drop;
+#       iif "lo" accept
+#       ct state established,related accept
+#       ct state invalid drop
+#       ip protocol icmp accept
+#       tcp dport { 22, 80 } accept
+#     }
+#     chain forward { type filter hook forward priority 0; policy drop; }
+#     chain output { type filter hook output priority 0; policy accept; }
+#   }
 nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР] Ограничение SSH только для .20 и логирование
-cat << 'CFG' > /etc/nftables.conf
-#!/usr/sbin/nft -f
-flush ruleset
-table inet filter {
-  chain input {
-    type filter hook input priority 0; policy drop;
-    iif "lo" accept
-    ct state established,related accept
-    ct state invalid drop
-    ip protocol icmp accept
-    ip saddr 192.168.10.20 tcp dport 22 counter accept
-    ip saddr 192.168.10.0/24 tcp dport 80 counter accept
-    limit rate 10/minute log prefix "NFT-INPUT-DROP: " flags all counter drop
-    counter drop
-  }
-  chain forward { type filter hook forward priority 0; policy drop; }
-  chain output { type filter hook output priority 0; policy accept; }
-}
-CFG
+# [СЕРВЕР] Ограничение SSH только для .2 и логирование
+nano /etc/nftables.conf
+# Вписать в файл:
+#   #!/usr/sbin/nft -f
+#   flush ruleset
+#   table inet filter {
+#     chain input {
+#       type filter hook input priority 0; policy drop;
+#       iif "lo" accept
+#       ct state established,related accept
+#       ct state invalid drop
+#       ip protocol icmp accept
+#       ip saddr 192.168.1.2 tcp dport 22 counter accept
+#       ip saddr 192.168.1.0/24 tcp dport 80 counter accept
+#       limit rate 10/minute log prefix "NFT-INPUT-DROP: " flags all counter drop
+#       counter drop
+#     }
+#     chain forward { type filter hook forward priority 0; policy drop; }
+#     chain output { type filter hook output priority 0; policy accept; }
+#   }
 nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
 systemctl restart nftables
 nft -a list ruleset
@@ -1741,12 +1768,12 @@ EOF
 
     21)
       echo "--- ЗАДАНИЕ 21: Полная, инкрементальная и дифференциальная копии ---"
-      echo "Машины: 2 шт. (Debian 13) — Server1 (192.168.10.10/24) + Server2-backup (192.168.10.20/24)"
-      echo "Схема: Server1(ens3) <-> Server2(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — Server1 (192.168.1.1/24) + Server2-backup (192.168.1.2/24)"
+      echo "Схема: Server1(ens3) <-> Server2(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [SERVER 1 192.168.10.10]
+# [SERVER 1 192.168.1.1]
 mkdir -p /srv/important /tmp/bkp
 nano /srv/important/report.txt
 # Вписать: Главный отчёт (версия 1) — Студент И.И. 9САД-2.24
@@ -1757,8 +1784,9 @@ tar -tzf /tmp/bkp/full.tar.gz > /tmp/bkp/full_manifest.txt
 cp /tmp/bkp/full.snar /tmp/bkp/inc.snar
 cp /tmp/bkp/full.snar /tmp/bkp/diff.snar
 
-ssh root@192.168.10.20 "mkdir -p /srv/backups"
-scp /tmp/bkp/full.tar.gz /tmp/bkp/full_manifest.txt root@192.168.10.20:/srv/backups/
+# На SERVER 2 создать пользователя sshuser (или использовать своего) и папку ~/backups
+ssh sshuser@192.168.1.2 "mkdir -p ~/backups"
+scp /tmp/bkp/full.tar.gz /tmp/bkp/full_manifest.txt sshuser@192.168.1.2:~/backups/
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
@@ -1777,17 +1805,17 @@ tar -czpf /tmp/bkp/inc2.tar.gz -g /tmp/bkp/inc.snar /srv/important
 
 cp /tmp/bkp/diff.snar /tmp/bkp/diff_run.snar
 tar -czpf /tmp/bkp/diff.tar.gz -g /tmp/bkp/diff_run.snar /srv/important
-scp /tmp/bkp/inc1.tar.gz /tmp/bkp/inc2.tar.gz /tmp/bkp/diff.tar.gz root@192.168.10.20:/srv/backups/
+scp /tmp/bkp/inc1.tar.gz /tmp/bkp/inc2.tar.gz /tmp/bkp/diff.tar.gz sshuser@192.168.1.2:~/backups/
 
 # [SERVER 2] Сравнение и восстановление:
-ls -lh /srv/backups/*.tar.gz
+ls -lh /home/sshuser/backups/*.tar.gz
 mkdir -p /tmp/restore_inc /tmp/restore_diff
-tar -xzpGf /srv/backups/full.tar.gz -C /tmp/restore_inc
-tar -xzpGf /srv/backups/inc1.tar.gz -C /tmp/restore_inc
-tar -xzpGf /srv/backups/inc2.tar.gz -C /tmp/restore_inc
+tar -xzpGf /home/sshuser/backups/full.tar.gz -C /tmp/restore_inc
+tar -xzpGf /home/sshuser/backups/inc1.tar.gz -C /tmp/restore_inc
+tar -xzpGf /home/sshuser/backups/inc2.tar.gz -C /tmp/restore_inc
 
-tar -xzpGf /srv/backups/full.tar.gz -C /tmp/restore_diff
-tar -xzpGf /srv/backups/diff.tar.gz -C /tmp/restore_diff
+tar -xzpGf /home/sshuser/backups/full.tar.gz -C /tmp/restore_diff
+tar -xzpGf /home/sshuser/backups/diff.tar.gz -C /tmp/restore_diff
 diff -rq /tmp/restore_inc /tmp/restore_diff
 EOF
         echo "Защита: Инкрементальная копия минимальна по размеру, но требует всю цепочку (Full->Inc1->Inc2). Дифференциальная крупнее, но восстанавливается за 2 шага (Full + Diff)."
@@ -1796,170 +1824,158 @@ EOF
 
     22)
       echo "--- ЗАДАНИЕ 22: Аварийное восстановление с 2-го узла и оценка RPO/RTO ---"
-      echo "Машины: 3 шт. (Debian 13) — App-server (.10) + Backup-server (.20) + Client (.30)"
-      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.10.0/24); для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 3 шт. (Debian 13) — App-server (192.168.1.1) + Backup-server (192.168.1.2) + Client (192.168.1.3)"
+      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [APP-SERVER 192.168.10.10]
-apt update && apt install -y nginx php-fpm php-mysql mariadb-server rsync
-systemctl enable --now mariadb nginx
+# [APP-SERVER 192.168.1.1] 1. Установка Apache + PHP + MariaDB + rsync
+apt update && apt install -y apache2 libapache2-mod-php php php-mysql mariadb-server rsync
+systemctl enable --now mariadb apache2
 
-mariadb << 'SQL'
-CREATE DATABASE notesdb;
-CREATE USER 'notes'@'localhost' IDENTIFIED BY 'Notes123!';
-GRANT ALL ON notesdb.* TO 'notes'@'localhost';
-USE notesdb;
-CREATE TABLE records (id INT AUTO_INCREMENT PRIMARY KEY, author VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
-INSERT INTO records (author) VALUES ('Студент И.И. 9САД-2.24');
-SQL
+# 2. Создание БД и записи с фамилией
+mariadb
+# Внутри выполнить:
+#   CREATE DATABASE notesdb;
+#   CREATE USER 'notes'@'localhost' IDENTIFIED BY 'Notes123!';
+#   GRANT ALL ON notesdb.* TO 'notes'@'localhost';
+#   USE notesdb;
+#   CREATE TABLE records (id INT AUTO_INCREMENT PRIMARY KEY, author VARCHAR(100));
+#   INSERT INTO records (author) VALUES ('Студент И.И. 9САД-2.24');
+#   EXIT;
 
-mkdir -p /var/www/notes
-cat << 'PHP' > /var/www/notes/index.php
-<?php
-$pdo = new PDO('mysql:host=localhost;dbname=notesdb;charset=utf8mb4', 'notes', 'Notes123!');
-echo "<h1>Учётные записи</h1><ul>";
-foreach ($pdo->query('SELECT id, author, created_at FROM records') as $r) {
-  echo "<li>{$r['id']}: {$r['author']} ({$r['created_at']})</li>";
-}
-echo "</ul>";
-PHP
+# 3. Веб-страница приложения (убрать стандартный index.html)
+rm -f /var/www/html/index.html
+nano /var/www/html/index.php
+# Вписать:
+#   <?php
+#   $pdo = new PDO('mysql:host=localhost;dbname=notesdb', 'notes', 'Notes123!');
+#   foreach ($pdo->query('SELECT id, author FROM records') as $r) {
+#     echo "<p>{$r['id']}: {$r['author']}</p>";
+#   }
+#   ?>
+systemctl restart apache2
+curl -s http://127.0.0.1/
 
-SOCK=$(ls /run/php/php*-fpm.sock | head -n1)
-cat << CFG > /etc/nginx/sites-available/notes
-server {
-    listen 80 default_server;
-    root /var/www/notes;
-    index index.php;
-    location ~ \.php$ {
-        include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:$SOCK;
-    }
-}
-CFG
-rm -f /etc/nginx/sites-enabled/default
-ln -sf /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes
-nginx -t && systemctl reload nginx
-
-# Резервное копирование на BACKUP-SERVER (192.168.10.20):
+# 4. Бэкап приложения и БД на BACKUP-SERVER (192.168.1.2) под пользователем sshuser
 mkdir -p /tmp/bkp
 mysqldump --single-transaction --databases notesdb > /tmp/bkp/notesdb.sql
-tar -czpf /tmp/bkp/app_files.tar.gz /var/www/notes /etc/nginx/sites-available/notes
-ssh root@192.168.10.20 "mkdir -p /srv/backups/app1"
-rsync -avz /tmp/bkp/ root@192.168.10.20:/srv/backups/app1/
+tar -czpf /tmp/bkp/app_files.tar.gz /var/www/html
+ssh sshuser@192.168.1.2 "mkdir -p ~/backups/app1"
+rsync -avz /tmp/bkp/ sshuser@192.168.1.2:~/backups/app1/
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [APP-SERVER] Моделирование аварии:
-rm -rf /var/www/notes /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes /tmp/bkp
+# [APP-SERVER 192.168.1.1] 1. Моделирование аварии (удаляем сайт и БД)
+rm -rf /var/www/html/index.php /tmp/bkp
 mariadb -e "DROP DATABASE notesdb;"
-systemctl reload nginx
+systemctl reload apache2
 
-# Восстановление с замером RTO:
-START_TS=$(date +%s)
+# 2. Восстановление из копии с замером времени (RTO)
+date
 mkdir -p /tmp/restore
-rsync -avz root@192.168.10.20:/srv/backups/app1/ /tmp/restore/
+rsync -avz sshuser@192.168.1.2:~/backups/app1/ /tmp/restore/
 tar -xzpf /tmp/restore/app_files.tar.gz -C /
-ln -sf /etc/nginx/sites-available/notes /etc/nginx/sites-enabled/notes
 mariadb < /tmp/restore/notesdb.sql
-nginx -t && systemctl reload nginx
-END_TS=$(date +%s)
-printf "Фактическое время восстановления (RTO): %s сек.\n" "$((END_TS - START_TS))"
+systemctl restart apache2
+date
 
-# Проверка с клиента: curl -s http://192.168.10.10
+# [КЛИЕНТ 192.168.1.3] 3. Проверка восстановления
+curl -s http://192.168.1.1/
 EOF
-        echo "Защита: RPO — допустимая потеря данных по времени (зависит от частоты бэкапов); RTO — допустимое время простоя до полного восстановления."
+        echo "Защита: RPO — допустимая потеря данных по времени (зависит от частоты бэкапов); RTO — фактическое время простоя до полного восстановления."
       fi
       ;;
 
     23)
-      echo "--- ЗАДАНИЕ 23: Мониторинг (Prometheus + Grafana), 2-й узел, алерт и нагрузка ---"
-      echo "Машины: 2 шт. (Debian 13) — Mon-server (192.168.10.10/24) + Target-node2 (192.168.10.20/24)"
-      echo "Схема: Mon-server(ens3) <-> Target-node2(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "--- ЗАДАНИЕ 23: Мониторинг (Prometheus + node_exporter), 2-й узел, алерт и нагрузка ---"
+      echo "Машины: 2 шт. (Debian 13) — Mon-server (192.168.1.1) + Target-node2 (192.168.1.2)"
+      echo "Схема: Mon-server(ens3) <-> Target-node2(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [MON-SERVER 192.168.10.10]
-apt update && apt install -y prometheus prometheus-node-exporter stress-ng curl gnupg
+# [MON-SERVER 192.168.1.1] 1. Установка из официального репо Debian 13
+apt update && apt install -y prometheus prometheus-node-exporter stress-ng curl
 systemctl enable --now prometheus prometheus-node-exporter
+ss -tlnp | grep -E "9090|9100"
 
-mkdir -p /etc/apt/keyrings
-curl -fsSL https://apt.grafana.com/gpg.key | gpg --dearmor -o /etc/apt/keyrings/grafana.gpg
-nano /etc/apt/sources.list.d/grafana.list
-# Вписать: deb [signed-by=/etc/apt/keyrings/grafana.gpg] https://apt.grafana.com stable main
-apt update && apt install -y grafana
-systemctl enable --now grafana-server
+# 2. Открыть веб-интерфейс Prometheus в браузере: http://192.168.1.1:9090/graph
+# Полезные графики (вкладка Graph):
+#   CPU:  100 - (avg by(instance)(rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100)
+#   RAM:  node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes * 100
+#   Disk: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} * 100
 
-# [TARGET-NODE2 192.168.10.20]
+# [TARGET-NODE2 192.168.1.2] 3. Установка node_exporter на 2-й узел
 apt update && apt install -y prometheus-node-exporter stress-ng
 systemctl enable --now prometheus-node-exporter
-curl -s http://localhost:9100/metrics | head -n 10
+curl -s http://127.0.0.1:9100/metrics | head -n 10
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [MON-SERVER] Правило алерта и конфиг Prometheus
-cat << 'CFG' > /etc/prometheus/alerts.yml
-groups:
-  - name: host_alerts
-    rules:
-      - alert: HighCpuLoad
-        expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100) > 80
-        for: 1m
-        labels:
-          severity: warning
-        annotations:
-          summary: "Высокая загрузка CPU на {{ $labels.instance }}"
-CFG
+# [MON-SERVER 192.168.1.1] 1. Создать файл правил оповещения
+nano /etc/prometheus/alerts.yml
+# Вписать:
+#   groups:
+#     - name: host_alerts
+#       rules:
+#         - alert: HighCpuLoad
+#           expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100) > 80
+#           for: 1m
+#           labels:
+#             severity: warning
+#           annotations:
+#             summary: "High CPU load on {{ $labels.instance }}"
 
-cat << 'CFG' > /etc/prometheus/prometheus.yml
-global:
-  scrape_interval: 10s
-  evaluation_interval: 10s
-
-rule_files:
-  - /etc/prometheus/alerts.yml
-
-scrape_configs:
-  - job_name: 'debian_nodes'
-    static_configs:
-      - targets: ['127.0.0.1:9100', '192.168.10.20:9100']
-CFG
+# 2. Добавить 2-й узел и alerts.yml в конфиг Prometheus
+nano /etc/prometheus/prometheus.yml
+# Вписать / обновить:
+#   global:
+#     scrape_interval: 10s
+#     evaluation_interval: 10s
+#
+#   rule_files:
+#     - /etc/prometheus/alerts.yml
+#
+#   scrape_configs:
+#     - job_name: 'debian_nodes'
+#       static_configs:
+#         - targets: ['127.0.0.1:9100', '192.168.1.2:9100']
 
 promtool check config /etc/prometheus/prometheus.yml
 promtool check rules /etc/prometheus/alerts.yml
 systemctl restart prometheus
 
-# [TARGET-NODE2] Нагрузка CPU 90 сек:
+# [TARGET-NODE2 192.168.1.2] 3. Создать нагрузку CPU на 90 секунд
 stress-ng --cpu $(nproc) --timeout 90s --metrics-brief
 
-# [MON-SERVER] Проверка целей и алертов:
-curl -s http://localhost:9090/api/v1/targets | grep -E "192.168.10.20|health"
-curl -s http://localhost:9090/api/v1/alerts
+# [MON-SERVER] 4. Проверить цели и срабатывание алерта (или http://192.168.1.1:9090/alerts)
+curl -s http://127.0.0.1:9090/api/v1/targets | grep -E "192.168.1.2|health"
+curl -s http://127.0.0.1:9090/api/v1/alerts
 EOF
-        echo "Защита: Выдержка for: 1m отсекает кратковременные пики; если превышение держится дольше окна for (PENDING -> FIRING), это устойчивая проблема."
+        echo "Защита: Выдержка for: 1m отсекает кратковременный пик; если нагрузка держится дольше минуты (PENDING -> FIRING), это устойчивая проблема."
       fi
       ;;
 
     24)
       echo "--- ЗАДАНИЕ 24: Мониторинг трафика (tcpdump, iftop/nload) и разбор сбоя ---"
-      echo "Машины: 2 шт. (Debian 13) — Server (192.168.10.10/24) + Client (192.168.10.20/24)"
-      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — Server (192.168.1.1/24) + Client (192.168.1.2/24)"
+      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.10.10]
+# [СЕРВЕР 192.168.1.1]
 apt update && apt install -y tcpdump tshark iftop nload nginx dnsutils curl
 systemctl enable --now nginx
 # Наблюдение: iftop -i ens3 -n -P   или   tcpdump -i ens3 -nn 'port 53 or port 80'
 
-# [КЛИЕНТ 192.168.10.20] Генерация трафика:
+# [КЛИЕНТ 192.168.1.2] Генерация трафика:
 for i in {1..5}; do
-  curl -s http://192.168.10.10 > /dev/null
-  dig @192.168.10.10 test.local +time=1 +tries=1 > /dev/null
+  curl -s http://192.168.1.1 > /dev/null
+  dig @192.168.1.1 test.local +time=1 +tries=1 > /dev/null
 done
 EOF
       if [[ "$mode" == "2" ]]; then
@@ -1968,10 +1984,10 @@ EOF
         cat << 'EOF'
 # [СЕРВЕР] Остановка nginx и запись pcap
 systemctl stop nginx
-tcpdump -i ens3 -nn -w /tmp/incident.pcap 'host 192.168.10.20 and (port 80 or port 53)' -c 20 &
+tcpdump -i ens3 -nn -w /tmp/incident.pcap 'host 192.168.1.2 and (port 80 or port 53)' -c 20 &
 
 # [КЛИЕНТ] Попытка подключения во время аварии:
-# curl -v --max-time 3 http://192.168.10.10
+# curl -v --max-time 3 http://192.168.1.1
 
 # [СЕРВЕР] Анализ pcap и журнала:
 tcpdump -r /tmp/incident.pcap -nn 'tcp[tcpflags] & (tcp-syn|tcp-rst) != 0'
@@ -1985,12 +2001,12 @@ EOF
 
     25)
       echo "--- ЗАДАНИЕ 25: SSH по ключам и защита от перебора через Fail2ban ---"
-      echo "Машины: 2 шт. (Debian 13) — Server (192.168.10.10/24) + Client (192.168.10.20/24)"
-      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — Server (192.168.1.1) + Client (192.168.1.2)"
+      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.10.10]
+# [СЕРВЕР 192.168.1.1]
 apt update && apt install -y openssh-server fail2ban
 useradd -m -s /bin/bash user1
 useradd -m -s /bin/bash testfail
@@ -1998,78 +2014,72 @@ passwd user1   # ввести пароль: Pass123!
 passwd testfail   # ввести пароль: Secret999!
 systemctl enable --now ssh
 
-# [КЛИЕНТ 192.168.10.20]
+# [КЛИЕНТ 192.168.1.2] Вход по ключу + неудачная попытка
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
-ssh-copy-id user1@192.168.10.10
-ssh user1@192.168.10.10 "whoami"
-ssh -o PubkeyAuthentication=no testfail@192.168.10.10
+ssh-copy-id user1@192.168.1.1
+ssh user1@192.168.1.1 "whoami"
+ssh -o PubkeyAuthentication=no testfail@192.168.1.1
+# [СЕРВЕР] Проверить журнал: journalctl -u ssh -n 20 --no-pager
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР] Настройка Fail2ban с backend = systemd
-cat << 'CFG' > /etc/fail2ban/jail.local
-[DEFAULT]
-bantime = 5m
-findtime = 10m
-maxretry = 3
-backend = systemd
-banaction = nftables-multiport
-
-[sshd]
-enabled = true
-port = ssh
-filter = sshd
-CFG
+# [СЕРВЕР 192.168.1.1] 1. Минимальный рабочий конфиг Fail2ban (Debian 13)
+nano /etc/fail2ban/jail.local
+# Вписать:
+#   [sshd]
+#   enabled = true
+#   port = ssh
+#   backend = systemd
+#   maxretry = 3
+#   findtime = 10m
+#   bantime = 5m
 
 systemctl enable --now fail2ban
 systemctl restart fail2ban
 fail2ban-client status sshd
 
-# [КЛИЕНТ] 4 неудачных попытки:
-for i in 1 2 3 4; do
-  ssh -o PubkeyAuthentication=no -o ConnectTimeout=3 testfail@192.168.10.10
-done
+# [КЛИЕНТ 192.168.1.2] 2. Ввести неверный пароль 3-4 раза подряд:
+ssh -o PubkeyAuthentication=no testfail@192.168.1.1
 
-# [СЕРВЕР] Проверка бана и разблокировка:
+# [СЕРВЕР] 3. Проверка бана и разблокировка:
 fail2ban-client status sshd
-nft list table inet f2b-table
-tail -n 30 /var/log/fail2ban.log
-# Разбан: fail2ban-client set sshd unbanip 192.168.10.20
+tail -n 25 /var/log/fail2ban.log
+# Разбан при необходимости: fail2ban-client set sshd unbanip 192.168.1.2
 EOF
-        echo "Защита: В Debian 13 события SSH пишутся в systemd-journald, поэтому в jail.local необходим backend = systemd; бан применяется в nftables."
+        echo "Защита: В Debian 13 события SSH идут в systemd-journald (backend = systemd); после 3 неудачных попыток за 10 мин IP блокируется на 5 мин."
       fi
       ;;
 
     26)
       echo "--- ЗАДАНИЕ 26: Синхронизация времени chrony (сервер, клиент, allow и обрыв) ---"
-      echo "Машины: 2 шт. (Debian 13) — NTP-server (192.168.10.10/24) + Client (192.168.10.20/24)"
-      echo "Схема: NTP-server(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — NTP-server (192.168.1.1/24) + Client (192.168.1.2/24)"
+      echo "Схема: NTP-server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [NTP-SERVER 192.168.10.10]
+# [NTP-SERVER 192.168.1.1]
 apt update && apt install -y chrony
 cp /etc/chrony/chrony.conf /etc/chrony/chrony.conf.bak
-cat << 'CFG' > /etc/chrony/chrony.conf
-local stratum 10
-allow 192.168.10.0/24
-driftfile /var/lib/chrony/chrony.drift
-logdir /var/log/chrony
-log tracking measurements statistics
-CFG
+nano /etc/chrony/chrony.conf
+# Вписать в файл:
+#   local stratum 10
+#   allow 192.168.1.0/24
+#   driftfile /var/lib/chrony/chrony.drift
+#   logdir /var/log/chrony
+#   log tracking measurements statistics
 systemctl enable --now chrony && systemctl restart chrony
 ss -ulnp | grep 123
 
-# [КЛИЕНТ 192.168.10.20]
+# [КЛИЕНТ 192.168.1.2]
 apt update && apt install -y chrony
-cat << 'CFG' > /etc/chrony/chrony.conf
-server 192.168.10.10 iburst
-driftfile /var/lib/chrony/chrony.drift
-makestep 1.0 3
-logdir /var/log/chrony
-CFG
+nano /etc/chrony/chrony.conf
+# Вписать в файл:
+#   server 192.168.1.1 iburst
+#   driftfile /var/lib/chrony/chrony.drift
+#   makestep 1.0 3
+#   logdir /var/log/chrony
 systemctl enable --now chrony && systemctl restart chrony
 sleep 5
 EOF
@@ -2109,25 +2119,25 @@ EOF
 apt update && apt install -y nginx
 systemctl enable --now nginx
 
-cat << 'SCRIPT' > /usr/local/bin/check_web.sh
-#!/bin/bash
-LOG="/var/log/web_status.log"
-TS=$(date '+%Y-%m-%d %H:%M:%S')
-if systemctl is-active --quiet nginx; then
-  echo "$TS | nginx: ACTIVE" >> "$LOG"
-else
-  echo "$TS | nginx: INACTIVE -> attempting restart" >> "$LOG"
-  logger -t web-watchdog -p daemon.warning "nginx stopped, restarting..."
-  systemctl start nginx
-  if systemctl is-active --quiet nginx; then
-    echo "$TS | nginx: RECOVERED" >> "$LOG"
-    logger -t web-watchdog -p daemon.notice "nginx recovered successfully"
-  else
-    echo "$TS | nginx: RECOVERY FAILED" >> "$LOG"
-    logger -t web-watchdog -p daemon.err "nginx recovery failed"
-  fi
-fi
-SCRIPT
+nano /usr/local/bin/check_web.sh
+# Вписать в файл:
+#   #!/bin/bash
+#   LOG="/var/log/web_status.log"
+#   TS=$(date '+%Y-%m-%d %H:%M:%S')
+#   if systemctl is-active --quiet nginx; then
+#     echo "$TS | nginx: ACTIVE" >> "$LOG"
+#   else
+#     echo "$TS | nginx: INACTIVE -> attempting restart" >> "$LOG"
+#     logger -t web-watchdog -p daemon.warning "nginx stopped, restarting..."
+#     systemctl start nginx
+#     if systemctl is-active --quiet nginx; then
+#       echo "$TS | nginx: RECOVERED" >> "$LOG"
+#       logger -t web-watchdog -p daemon.notice "nginx recovered successfully"
+#     else
+#       echo "$TS | nginx: RECOVERY FAILED" >> "$LOG"
+#       logger -t web-watchdog -p daemon.err "nginx recovery failed"
+#     fi
+#   fi
 chmod +x /usr/local/bin/check_web.sh
 /usr/local/bin/check_web.sh
 cat /var/log/web_status.log
@@ -2136,29 +2146,29 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-cat << 'CFG' > /etc/systemd/system/web-check.service
-[Unit]
-Description=Check and auto-recover Nginx web service
-After=network.target
+nano /etc/systemd/system/web-check.service
+# Вписать в файл:
+#   [Unit]
+#   Description=Check and auto-recover Nginx web service
+#   After=network.target
+#
+#   [Service]
+#   Type=oneshot
+#   ExecStart=/usr/local/bin/check_web.sh
 
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/check_web.sh
-CFG
-
-cat << 'CFG' > /etc/systemd/system/web-check.timer
-[Unit]
-Description=Run web-check.service every minute
-
-[Timer]
-OnBootSec=30s
-OnUnitActiveSec=1min
-AccuracySec=5s
-Unit=web-check.service
-
-[Install]
-WantedBy=timers.target
-CFG
+nano /etc/systemd/system/web-check.timer
+# Вписать в файл:
+#   [Unit]
+#   Description=Run web-check.service every minute
+#
+#   [Timer]
+#   OnBootSec=30s
+#   OnUnitActiveSec=1min
+#   AccuracySec=5s
+#   Unit=web-check.service
+#
+#   [Install]
+#   WantedBy=timers.target
 
 systemctl daemon-reload
 systemctl enable --now web-check.timer
@@ -2232,15 +2242,15 @@ EOF
 
     29)
       echo "--- ЗАДАНИЕ 29: Samba AD (college.test), OU students, SSSD и шара ---"
-      echo "Машины: 2 шт. (Debian 13) — DC dc1.college.test (192.168.10.10/24) + Client cli1 (192.168.10.20/24)"
-      echo "Схема: DC(ens3) <-> Client(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — DC dc1.college.test (192.168.1.1/24) + Client cli1 (192.168.1.2/24)"
+      echo "Схема: DC(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [DC 192.168.10.10]
+# [DC 192.168.1.1]
 hostnamectl set-hostname dc1.college.test
 nano /etc/hosts
-# Добавить строку: 192.168.10.10 dc1.college.test dc1
+# Добавить строку: 192.168.1.1 dc1.college.test dc1
 DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
 systemctl stop smbd nmbd winbind
 systemctl disable smbd nmbd winbind
@@ -2253,7 +2263,7 @@ systemctl unmask samba-ad-dc && systemctl enable --now samba-ad-dc
 nano /etc/resolv.conf
 # Вписать:
 # search college.test
-# nameserver 192.168.10.10
+# nameserver 192.168.1.1
 
 samba-tool ou create "OU=students"
 samba-tool group add lab_9sad224 --groupou="OU=students"
@@ -2261,11 +2271,11 @@ samba-tool user create student1 'StudPass123!' --userou="OU=students" --given-na
 samba-tool user create outsider1 'OutPass123!' --userou="OU=students"
 samba-tool group addmembers lab_9sad224 student1
 
-# [КЛИЕНТ 192.168.10.20]
+# [КЛИЕНТ 192.168.1.2]
 nano /etc/resolv.conf
 # Вписать:
 # search college.test
-# nameserver 192.168.10.10
+# nameserver 192.168.1.1
 apt update && apt install -y dnsutils
 dig SRV _ldap._tcp.college.test +short
 dig SRV _kerberos._udp.college.test +short
@@ -2276,22 +2286,22 @@ EOF
         cat << 'EOF'
 # [DC] Общий ресурс для lab_9sad224
 mkdir -p /srv/lab_9sad224 && chmod 2770 /srv/lab_9sad224
-cat << 'CFG' >> /etc/samba/smb.conf
-
-[lab_9sad224]
-    path = /srv/lab_9sad224
-    read only = no
-    valid users = @"COLLEGE\lab_9sad224"
-    create mask = 0660
-    directory mask = 0770
-CFG
+nano /etc/samba/smb.conf
+# Добавить в конец файла:
+#
+#   [lab_9sad224]
+#       path = /srv/lab_9sad224
+#       read only = no
+#       valid users = @"COLLEGE\lab_9sad224"
+#       create mask = 0660
+#       directory mask = 0770
 systemctl restart samba-ad-dc
 
-# [КЛИЕНТ 192.168.10.20] Ввод в домен через realmd + SSSD
+# [КЛИЕНТ 192.168.1.2] Ввод в домен через realmd + SSSD
 hostnamectl set-hostname cli1.college.test
 DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
 nano /etc/chrony/chrony.conf
-# Добавить строку: server 192.168.10.10 iburst
+# Добавить строку: server 192.168.1.1 iburst
 systemctl restart chrony
 
 realm discover college.test
@@ -2310,60 +2320,65 @@ EOF
 
     30)
       echo "--- ЗАДАНИЕ 30: Веб-служба, обновление через Ansible, журнал APT и откат ---"
-      echo "Машины: 2 шт. (Debian 13) — Control (192.168.10.10/24) + Web-server (192.168.10.20/24)"
-      echo "Схема: Control(ens3) <-> Web-server(ens3) в сети 192.168.10.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — Control (192.168.1.1/24) + Web-server (192.168.1.2/24)"
+      echo "Схема: Control(ens3) <-> Web-server(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [WEB-SERVER 192.168.10.20]
-apt update && apt install -y nginx openssh-server
+# [WEB-SERVER 192.168.1.2] Веб-сервер + пользователь sshuser с sudo
+apt update && apt install -y nginx openssh-server sudo
+useradd -m -s /bin/bash sshuser
+passwd sshuser
+usermod -aG sudo sshuser
+visudo
+# Добавить в конец: sshuser ALL=(ALL:ALL) NOPASSWD: ALL
 nano /var/www/html/index.html
 # Вписать: <h1>Веб-сервер — Студент И.И. 9САД-2.24</h1>
-systemctl enable --now nginx
+systemctl enable --now nginx ssh
 dpkg -l nginx | awk '/^ii/ {print $2, $3}' > ~/nginx_version_before.txt
 cat ~/nginx_version_before.txt
 
-# [CONTROL 192.168.10.10]
-curl -s http://192.168.10.20
+# [CONTROL 192.168.1.1] Передача ключа по пользователю sshuser (не root!)
+curl -s http://192.168.1.2
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
-ssh-copy-id root@192.168.10.20
+ssh-copy-id sshuser@192.168.1.2
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [CONTROL 192.168.10.10]
+# [CONTROL 192.168.1.1]
 apt update && apt install -y ansible
 mkdir -p ~/ansible-upd && cd ~/ansible-upd
 
-cat << 'CFG' > inventory.ini
-[webservers]
-web1 ansible_host=192.168.10.20 ansible_user=root
-CFG
+nano inventory.ini
+# Вписать в файл:
+#   [webservers]
+#   web1 ansible_host=192.168.1.2 ansible_user=sshuser
 ansible -i inventory.ini webservers -m ping
 
-cat << 'CFG' > update_web.yml
----
-- name: Update packages and verify web service
-  hosts: webservers
-  become: true
-  tasks:
-    - name: Update apt cache and upgrade packages
-      ansible.builtin.apt:
-        update_cache: true
-        upgrade: safe
-
-    - name: Ensure nginx is running
-      ansible.builtin.service:
-        name: nginx
-        state: started
-        enabled: true
-
-    - name: Verify HTTP response
-      ansible.builtin.uri:
-        url: http://127.0.0.1/
-        status_code: 200
-CFG
+nano update_web.yml
+# Вписать в файл:
+#   ---
+#   - name: Update packages and verify web service
+#     hosts: webservers
+#     become: true
+#     tasks:
+#       - name: Update apt cache and upgrade packages
+#         ansible.builtin.apt:
+#           update_cache: true
+#           upgrade: safe
+#
+#       - name: Ensure nginx is running
+#         ansible.builtin.service:
+#           name: nginx
+#           state: started
+#           enabled: true
+#
+#       - name: Verify HTTP response
+#         ansible.builtin.uri:
+#           url: http://127.0.0.1/
+#           status_code: 200
 
 ansible-playbook -i inventory.ini update_web.yml
 
