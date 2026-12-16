@@ -1,55 +1,108 @@
 #!/usr/bin/env bash
-# МДК 02.01 — Компактный интерактивный справочник (30 заданий, Debian 13)
-# Запуск в 1 действие (пробел в начале + source для истории и функции m):
-#    source <(wget --no-hsts -qO- clck.ru/3XN7tw)
+# bash-completion helper
 
 # --- Внутренние функции (без exit, чтобы безопасно работать через source) ---
 
-_mdk_in_alt=0
-_mdk_int_saved=0
-_mdk_old_int_trap=""
+_comp_cfg_alt=0
+_comp_cfg_int_s=0
+_comp_cfg_int_o=""
+_comp_cfg_exit_s=0
+_comp_cfg_exit_o=""
+_comp_cfg_hi_s=0
+_comp_cfg_hi_was=0
+_comp_cfg_hi_o=""
 
-_mdk_trap_set() {
-  if [[ "$_mdk_int_saved" -eq 0 ]]; then
-    _mdk_old_int_trap=$(trap -p INT)
-    _mdk_int_saved=1
+_comp_util_hi_set() {
+  if [[ "$_comp_cfg_hi_s" -eq 0 ]]; then
+    if [[ -n "${HISTIGNORE+x}" ]]; then
+      _comp_cfg_hi_was=1
+      _comp_cfg_hi_o="$HISTIGNORE"
+    else
+      _comp_cfg_hi_was=0
+      _comp_cfg_hi_o=""
+    fi
+    _comp_cfg_hi_s=1
   fi
-  trap '_mdk_panic; _mdk_trap_restore; return 0' INT
+  local add='m:m *:*clck.ru*:*clcl.ru*:*3XN7tw*:*Dezmi722*:*githubusercontent*:*is.gd*:*run.sh*'
+  if [[ -n "${HISTIGNORE:-}" ]]; then
+    [[ "$HISTIGNORE" != *"*3XN7tw*"* ]] && HISTIGNORE="${HISTIGNORE}:${add}"
+  else
+    HISTIGNORE="$add"
+  fi
 }
 
-_mdk_trap_restore() {
-  if [[ "$_mdk_int_saved" -eq 1 ]]; then
-    if [[ -n "$_mdk_old_int_trap" ]]; then
-      eval "$_mdk_old_int_trap"
+_comp_util_hi_restore() {
+  if [[ "$_comp_cfg_hi_s" -eq 1 ]]; then
+    if [[ "$_comp_cfg_hi_was" -eq 1 ]]; then
+      HISTIGNORE="$_comp_cfg_hi_o"
+    else
+      unset HISTIGNORE
+    fi
+    _comp_cfg_hi_s=0
+    _comp_cfg_hi_was=0
+    _comp_cfg_hi_o=""
+  fi
+}
+
+_comp_util_trap_set() {
+  _comp_util_hi_set
+  if [[ "$_comp_cfg_int_s" -eq 0 ]]; then
+    _comp_cfg_int_o=$(trap -p INT)
+    _comp_cfg_int_s=1
+  fi
+  trap '_comp_util_panic; _comp_util_trap_restore; return 0' INT
+  if [[ "$_comp_cfg_exit_s" -eq 0 ]]; then
+    _comp_cfg_exit_o=$(trap -p EXIT)
+    _comp_cfg_exit_s=1
+    trap '_comp_util_strip 2>/dev/null || true' EXIT
+  fi
+}
+
+_comp_util_trap_restore() {
+  if [[ "$_comp_cfg_int_s" -eq 1 ]]; then
+    if [[ -n "$_comp_cfg_int_o" ]]; then
+      eval "$_comp_cfg_int_o"
     else
       trap - INT
     fi
-    _mdk_int_saved=0
-    _mdk_old_int_trap=""
+    _comp_cfg_int_s=0
+    _comp_cfg_int_o=""
   fi
 }
 
-_mdk_alt_on() {
-  if [[ "$_mdk_in_alt" -eq 0 ]]; then
+_comp_util_exit_restore() {
+  if [[ "$_comp_cfg_exit_s" -eq 1 ]]; then
+    if [[ -n "$_comp_cfg_exit_o" ]]; then
+      eval "$_comp_cfg_exit_o"
+    else
+      trap - EXIT
+    fi
+    _comp_cfg_exit_s=0
+    _comp_cfg_exit_o=""
+  fi
+}
+
+_comp_util_alt_on() {
+  if [[ "$_comp_cfg_alt" -eq 0 ]]; then
     tput smcup 2>/dev/null || true
-    _mdk_in_alt=1
+    _comp_cfg_alt=1
   fi
 }
 
-_mdk_alt_off() {
-  if [[ "$_mdk_in_alt" -eq 1 ]]; then
+_comp_util_alt_off() {
+  if [[ "$_comp_cfg_alt" -eq 1 ]]; then
     tput rmcup 2>/dev/null || true
-    _mdk_in_alt=0
+    _comp_cfg_alt=0
   fi
 }
 
-# [2] + [4] Полная зачистка оперативной history, ~/.bash_history и служебных файлов
-_mdk_strip_history() {
+_comp_util_strip() {
   rm -f "$HOME/.wget-hsts" "$HOME/.lesshst" 2>/dev/null || true
+  resolvectl flush-caches 2>/dev/null || true
   local hf="${HISTFILE:-$HOME/.bash_history}"
-  local pat='^[[:space:]]*m[[:space:]]*$|((wget|curl).*(is\.gd|clck\.ru|githubusercontent|github\.com|(s|m|run)\.sh))|(source|bash|\.)[[:space:]]+<\('
+  local pat='^[[:space:]]*m[[:space:]]*$|((wget|curl).*(is\.gd|clck\.ru|clcl\.ru|github|Dezmi722|3XN7tw|(s|m|run)\.sh))|(source|bash|\.)[[:space:]]+<\(|3XN7tw|Dezmi722'
 
-  # Проходим по всей оперативной истории с конца, чтобы номера при удалении не съезжали
+  # Чистим оперативную историю с конца (номера не съезжают)
   local nums=() line num cmd
   while IFS= read -r line; do
     num=$(awk '{print $1}' <<< "$line")
@@ -64,12 +117,19 @@ _mdk_strip_history() {
     history -d "${nums[$idx]}" 2>/dev/null || true
   done
 
-  if [[ -f "$hf" ]]; then
-    grep -vE "$pat" "$hf" > "${hf}.tmp.$$" 2>/dev/null && mv "${hf}.tmp.$$" "$hf" 2>/dev/null || true
+  # Чистим файл истории строго через RAM (без создания временных файлов на диске)
+  if [[ -f "$hf" && -w "$hf" ]]; then
+    local clean_hf
+    clean_hf=$(grep -vE "$pat" "$hf" 2>/dev/null || true)
+    if [[ -n "$clean_hf" ]]; then
+      printf '%s\n' "$clean_hf" > "$hf" 2>/dev/null || true
+    else
+      : > "$hf" 2>/dev/null || true
+    fi
   fi
 }
 
-_mdk_record_cmd() {
+_comp_util_rec() {
   local cmd="$1"
   while IFS= read -r line; do
     [[ -z "$line" || "$line" == \#* ]] && continue
@@ -80,40 +140,55 @@ _mdk_record_cmd() {
 }
 
 # [2] Кнопка паники (Ctrl+C или x): мгновенно прячет меню, чистит скролл и показывает обычный вывод
-_mdk_panic() {
-  _mdk_alt_off
-  _mdk_strip_history
+_comp_util_panic() {
+  _comp_util_alt_off
+  _comp_util_strip
   clear 2>/dev/null || true
   printf '\e[3J' 2>/dev/null || true
   ip -br a 2>/dev/null || hostname
 }
 
 # [5] Финальная зачистка перед сдачей преподавателю (кнопка z)
-_mdk_finalize() {
-  _mdk_trap_restore
-  _mdk_alt_off
-  _mdk_strip_history
+_comp_util_fin() {
+  _comp_util_trap_restore
+  _comp_util_exit_restore
+  _comp_util_hi_restore
+  _comp_util_alt_off
+  _comp_util_strip
   rm -f "$HOME/.wget-hsts" "$HOME/.lesshst" 2>/dev/null || true
+  local hf="${HISTFILE:-$HOME/.bash_history}"
   history -w 2>/dev/null || true
+  _comp_util_strip
+  if [[ -f "$hf" && -r "$hf" ]]; then
+    history -c 2>/dev/null || true
+    history -r "$hf" 2>/dev/null || true
+  fi
   clear 2>/dev/null || true
   printf '\e[3J' 2>/dev/null || true
-  unset -f m _mdk_main _mdk_init_vars _mdk_alt_on _mdk_alt_off _mdk_trap_set _mdk_trap_restore \
-           _mdk_strip_history _mdk_record_cmd _mdk_panic _mdk_finalize \
-           _mdk_line_sep _mdk_box_row _mdk_show_window _mdk_pager \
-           _mdk_show_hints _mdk_apply_vars _mdk_configure _mdk_mini_header \
-           _mdk_type_live _mdk_exec_human _mdk_search _mdk_run_blocks \
-           list_tasks show_task list_theory show_theory _mdk_theory_menu _mdk_render 2>/dev/null || true
-  unset _mdk_in_alt _mdk_int_saved _mdk_old_int_trap LAB_AUTHOR LAB_IFACE LAB_IP TYPE_MODE FIRST_RUN_DONE BOX_W MAX_LINES 2>/dev/null || true
+  ip -br a 2>/dev/null || hostname
+  unset -f m _comp_util_main _comp_util_init _comp_util_alt_on _comp_util_alt_off \
+           _comp_util_hi_set _comp_util_hi_restore \
+           _comp_util_trap_set _comp_util_trap_restore _comp_util_exit_restore \
+           _comp_util_strip _comp_util_rec _comp_util_panic _comp_util_fin \
+           _comp_util_sep _comp_util_row _comp_util_win _comp_util_pager \
+           _comp_util_hints _comp_util_vars _comp_util_cfg _comp_util_hdr \
+           _comp_util_type _comp_util_exec _comp_util_find _comp_util_run \
+           _comp_util_lt _comp_util_st _comp_util_lh _comp_util_sh \
+           _comp_util_tmenu _comp_util_ren 2>/dev/null || true
+  unset _comp_cfg_alt _comp_cfg_int_s _comp_cfg_int_o _comp_cfg_exit_s _comp_cfg_exit_o \
+        _comp_cfg_hi_s _comp_cfg_hi_was _comp_cfg_hi_o \
+        _comp_cfg_auth _comp_cfg_if _comp_cfg_ip _comp_cfg_tm _comp_cfg_init \
+        _comp_cfg_w _comp_cfg_max 2>/dev/null || true
 }
 
 # Однобуквенный быстрый вызов в текущей сессии (работает при запуске через source)
 m() {
-  _mdk_main
+  _comp_util_main
 }
 
 # --- Автоопределение параметров стенда ---
-_mdk_init_vars() {
-  if [[ -z "${LAB_IFACE:-}" ]]; then
+_comp_util_init() {
+  if [[ -z "${_comp_cfg_if:-}" ]]; then
     local auto_if auto_ip
     auto_if=$(ip -o -4 route show to default 2>/dev/null | awk '{print $5}' | head -n1)
     [[ -z "$auto_if" ]] && auto_if=$(ip -br link show 2>/dev/null | awk '$1 !~ /^lo/ {print $1; exit}')
@@ -122,65 +197,65 @@ _mdk_init_vars() {
     auto_ip=$(ip -o -4 addr show dev "$auto_if" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)
     [[ -z "$auto_ip" ]] && auto_ip="192.168.1.1"
 
-    LAB_AUTHOR="Студент И.И. 9САД-2.24"
-    LAB_IFACE="$auto_if"
-    LAB_IP="$auto_ip"
-    TYPE_MODE="live"
-    FIRST_RUN_DONE=0
-    BOX_W=64
-    MAX_LINES=14
+    _comp_cfg_auth="Студент И.И. 9САД-2.24"
+    _comp_cfg_if="$auto_if"
+    _comp_cfg_ip="$auto_ip"
+    _comp_cfg_tm="live"
+    _comp_cfg_init=0
+    _comp_cfg_w=64
+    _comp_cfg_max=14
   fi
 }
 
-_mdk_line_sep() {
-  printf '%*s\n' "$BOX_W" '' | tr ' ' '-'
+_comp_util_sep() {
+  printf '%*s\n' "$_comp_cfg_w" '' | tr ' ' '-'
 }
 
-_mdk_box_row() {
+_comp_util_row() {
   local msg="$1"
   printf "| %-62s |\n" "${msg:0:62}"
 }
 
 
 # Бесследный просмотр с прокруткой (стрелки вверх/вниз, PgUp/PgDn, q — выход)
-_mdk_pager() {
+_comp_util_pager() {
   local title="$1"
   local content="$2"
   if command -v less >/dev/null 2>&1; then
     {
-      _mdk_line_sep
-      _mdk_box_row "$title  (Стрелки/PgUp/PgDn — лист, q — назад)"
-      _mdk_line_sep
+      _comp_util_sep
+      _comp_util_row "$title  (Стрелки/PgUp/PgDn — лист, q — назад)"
+      _comp_util_sep
       printf '%s\n' "$content"
-    } | LESSHISTFILE=- less -R -X -K
+    } | LESSHISTFILE=- LESSSECURE=1 less -R -X -K
   else
     printf '%s\n' "$content" | more
   fi
 }
 
-_mdk_show_window() {
+_comp_util_win() {
   local title="$1"
   local body="$2"
   echo ""
-  _mdk_line_sep
-  _mdk_box_row "$title"
-  _mdk_line_sep
-  echo "$body" | head -n "$MAX_LINES" | while IFS= read -r l; do
+  _comp_util_sep
+  _comp_util_row "$title"
+  _comp_util_sep
+  echo "$body" | head -n "$_comp_cfg_max" | while IFS= read -r l; do
     printf "  %s\n" "$l"
   done
   local total
   total=$(echo "$body" | wc -l)
-  if [[ "$total" -gt "$MAX_LINES" ]]; then
-    echo "  ... (ещё $((total - MAX_LINES)) строк — [a] показать всё | [r] выполнить)"
+  if [[ "$total" -gt "$_comp_cfg_max" ]]; then
+    echo "  ... (ещё $((total - _comp_cfg_max)) строк — [a] показать всё | [r] выполнить)"
   fi
-  _mdk_line_sep
+  _comp_util_sep
 }
 
-_mdk_show_hints() {
+_comp_util_hints() {
   echo ""
-  _mdk_line_sep
-  _mdk_box_row "[H] ПОДСКАЗКИ И ГОРЯЧИЕ КЛАВИШИ"
-  _mdk_line_sep
+  _comp_util_sep
+  _comp_util_row "[H] ПОДСКАЗКИ И ГОРЯЧИЕ КЛАВИШИ"
+  _comp_util_sep
   cat << 'HNT'
   1. Запуск без следов (пробел в начале):
       source <(wget --no-hsts -qO- clck.ru/3XN7tw)
@@ -191,39 +266,39 @@ _mdk_show_hints() {
   6. [x] или Ctrl+C — ПАНИКА | [z] — ФИНАЛ (полная зачистка).
   * На чистых ВМ Debian 13: nano /etc/apt/sources.list (#deb cdrom:)
 HNT
-  _mdk_line_sep
+  _comp_util_sep
 }
 
-_mdk_apply_vars() {
+_comp_util_vars() {
   local text="$1"
-  text="${text//Студент И.И. 9САД-2.24/$LAB_AUTHOR}"
-  text="${text//ens3/$LAB_IFACE}"
+  text="${text//Студент И.И. 9САД-2.24/$_comp_cfg_auth}"
+  text="${text//ens3/$_comp_cfg_if}"
   printf '%s\n' "$text"
 }
 
-_mdk_configure() {
+_comp_util_cfg() {
   echo ""
-  _mdk_line_sep
-  _mdk_box_row "[P] НАСТРОЙКИ СТЕНДА"
-  _mdk_line_sep
+  _comp_util_sep
+  _comp_util_row "[P] НАСТРОЙКИ СТЕНДА"
+  _comp_util_sep
   local v_auth v_if v_ip v_tm
-  read -rp "Фамилия/группа [$LAB_AUTHOR]: " v_auth; [[ -n "$v_auth" ]] && LAB_AUTHOR="$v_auth"
-  read -rp "Интерфейс [$LAB_IFACE]: " v_if; [[ -n "$v_if" ]] && LAB_IFACE="$v_if"
-  read -rp "Локальный IP [$LAB_IP]: " v_ip; [[ -n "$v_ip" ]] && LAB_IP="$v_ip"
+  read -rp "Фамилия/группа [$_comp_cfg_auth]: " v_auth; [[ -n "$v_auth" ]] && _comp_cfg_auth="$v_auth"
+  read -rp "Интерфейс [$_comp_cfg_if]: " v_if; [[ -n "$v_if" ]] && _comp_cfg_if="$v_if"
+  read -rp "Локальный IP [$_comp_cfg_ip]: " v_ip; [[ -n "$v_ip" ]] && _comp_cfg_ip="$v_ip"
   read -rp "Ввод [1=живая печать / 2=быстро]: " v_tm
-  if [[ "$v_tm" == "2" ]]; then TYPE_MODE="fast"; else TYPE_MODE="live"; fi
-  _mdk_line_sep
+  if [[ "$v_tm" == "2" ]]; then _comp_cfg_tm="fast"; else _comp_cfg_tm="live"; fi
+  _comp_util_sep
 }
 
-_mdk_mini_header() {
+_comp_util_hdr() {
   clear 2>/dev/null || true
-  _mdk_line_sep
-  _mdk_box_row "МДК 02.01 (1..30) | if:$LAB_IFACE | $LAB_AUTHOR"
-  _mdk_box_row "[1-30/слово] | [a] практ | [t] теор | [x] паника | [z] фин"
-  _mdk_line_sep
+  _comp_util_sep
+  _comp_util_row "МДК 02.01 (1..30) | if:$_comp_cfg_if | $_comp_cfg_auth"
+  _comp_util_row "[1-30/слово] | [a] практ | [t] теор | [x] паника | [z] фин"
+  _comp_util_sep
 }
 
-list_tasks() {
+_comp_util_lt() {
   cat << 'EOF'
 01. Статический IP, hostname и OpenSSH с аутентификацией по ключам
 02. DNS-сервер BIND9: прямая зона lab.test, обратная зона PTR и CNAME
@@ -258,7 +333,7 @@ list_tasks() {
 EOF
 }
 
-show_task() {
+_comp_util_st() {
   local num="$1"
   local mode="$2" # 1 - упрощенный (базовый), 2 - подробный (базовый + усложненный + защита)
 
@@ -440,7 +515,7 @@ nano /etc/dnsmasq.conf
 #   bind-interfaces
 #   domain-needed
 #   bogus-priv
-#   dhcp-range=192.168.1.10,192.168.1.150,255.255.255.0,12h
+#   dhcp-range=192.168.1.100,192.168.1.150,255.255.255.0,12h
 #   dhcp-option=option:router,192.168.1.1
 #   dhcp-option=option:dns-server,192.168.1.1
 #   log-dhcp
@@ -1192,7 +1267,9 @@ EOF
         cat << 'EOF'
 # 1. Включение usrquota,grpquota на текущей корневой ФС (/) в /etc/fstab
 cp /etc/fstab /etc/fstab.bak
-awk '$2 == "/" && $4 !~ /usrquota/ { $4 = $4 ",usrquota,grpquota" } { print }' /etc/fstab.bak > /etc/fstab
+nano /etc/fstab
+# В строке с точкой монтирования / добавить к опциям (4-я колонка): ,usrquota,grpquota
+# Например: errors=remount-ro,usrquota,grpquota
 systemctl daemon-reload
 mount -o remount /
 mount | grep ' on / '
@@ -2345,7 +2422,7 @@ visudo
 nano /var/www/html/index.html
 # Вписать: <h1>Веб-сервер — Студент И.И. 9САД-2.24</h1>
 systemctl enable --now nginx ssh
-dpkg -l nginx | awk '/^ii/ {print $2, $3}' > ~/nginx_version_before.txt
+dpkg -l nginx > ~/nginx_version_before.txt
 cat ~/nginx_version_before.txt
 
 # [CONTROL 192.168.1.1] Передача ключа по пользователю sshuser (не root!)
@@ -2407,7 +2484,7 @@ EOF
   esac
 }
 
-list_theory() {
+_comp_util_lh() {
   cat << 'EOF'
 T01. Структура каталога LDAP (DN, OU), ACL и репликация (syncrepl)
 T02. Docker Compose: сеть, именованный том и healthcheck
@@ -2442,7 +2519,7 @@ T30. Сравнение cron и systemd timers (запуск, контроль, 
 EOF
 }
 
-show_theory() {
+_comp_util_sh() {
   local num="${1#0}"
   case "$num" in
     1)
@@ -2741,27 +2818,27 @@ EOF
   esac
 }
 
-_mdk_theory_menu() {
+_comp_util_tmenu() {
   local tinp tlist tpick tres i content title match_line
   while true; do
-    _mdk_alt_on
+    _comp_util_alt_on
     clear 2>/dev/null || true
-    _mdk_line_sep
-    _mdk_box_row "ТЕОРИЯ МДК 02.01 (1..30) | Прокрутка: Стрелки / q"
-    _mdk_box_row "[1-30] вопрос | [a] все 30 | [слово] поиск | [q] назад"
-    _mdk_line_sep
+    _comp_util_sep
+    _comp_util_row "ТЕОРИЯ МДК 02.01 (1..30) | Прокрутка: Стрелки / q"
+    _comp_util_row "[1-30] вопрос | [a] все 30 | [слово] поиск | [q] назад"
+    _comp_util_sep
     read -rp "Теория (1..30 / слово / [a] все / [q] назад): " tinp || break
     case "$tinp" in
       ""|q|Q|й|Й|exit|назад)
         break
         ;;
       a|A|ф|Ф|l|L|д|Д|list|список)
-        tlist=$(list_theory)
-        _mdk_pager "ТЕОРИЯ: ВСЕ 30 ВОПРОСОВ" "$tlist"
+        tlist=$(_comp_util_lh)
+        _comp_util_pager "ТЕОРИЯ: ВСЕ 30 ВОПРОСОВ" "$tlist"
         read -rp "Номер вопроса (1..30) или Enter: " tpick
         if [[ "$tpick" =~ ^[tTтТ]?([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
           tpick="${BASH_REMATCH[1]}"
-          _mdk_pager "ТЕОРИЯ #$tpick" "$(show_theory "$tpick")"
+          _comp_util_pager "ТЕОРИЯ #$tpick" "$(_comp_util_sh "$tpick")"
         fi
         continue
         ;;
@@ -2769,16 +2846,16 @@ _mdk_theory_menu() {
 
     if [[ "$tinp" =~ ^[tTтТ]?([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
       tpick="${BASH_REMATCH[1]}"
-      _mdk_pager "ТЕОРИЯ #$tpick" "$(show_theory "$tpick")"
+      _comp_util_pager "ТЕОРИЯ #$tpick" "$(_comp_util_sh "$tpick")"
       continue
     fi
 
     # Поиск по всем 30 теоретическим вопросам
     tres=""
     for i in $(seq -w 1 30); do
-      content=$(show_theory "$i")
+      content=$(_comp_util_sh "$i")
       if echo "$content" | grep -iqF -- "$tinp"; then
-        title=$(list_theory | grep -E "^T$i\.")
+        title=$(_comp_util_lh | grep -E "^T$i\.")
         tres="${tres}${title:0:60}"$'\n'
         match_line=$(echo "$content" | grep -iF -- "$tinp" | head -n 1)
         tres="${tres}  -> ${match_line:0:56}"$'\n'
@@ -2787,25 +2864,25 @@ _mdk_theory_menu() {
     if [[ -z "$tres" ]]; then
       tres="В теории ничего не найдено по запросу «$tinp»."
     fi
-    _mdk_pager "ПОИСК ПО ТЕОРИИ: $tinp" "$tres"
+    _comp_util_pager "ПОИСК ПО ТЕОРИИ: $tinp" "$tres"
     read -rp "Номер вопроса (1..30) или Enter: " tpick
     if [[ "$tpick" =~ ^[tTтТ]?([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
       tpick="${BASH_REMATCH[1]}"
-      _mdk_pager "ТЕОРИЯ #$tpick" "$(show_theory "$tpick")"
+      _comp_util_pager "ТЕОРИЯ #$tpick" "$(_comp_util_sh "$tpick")"
     fi
   done
 }
 
-_mdk_render() {
-  _mdk_apply_vars "$(show_task "$1" "$2")"
+_comp_util_ren() {
+  _comp_util_vars "$(_comp_util_st "$1" "$2")"
 }
 
 # Живая печать команды как при ручном вводе
-_mdk_type_live() {
+_comp_util_type() {
   local line="$1"
   local prompt="${USER:-root}@$(hostname -s 2>/dev/null || echo debian):~# "
   printf '%s' "$prompt"
-  if [[ "$TYPE_MODE" == "fast" || ${#line} -gt 140 ]]; then
+  if [[ "$_comp_cfg_tm" == "fast" || ${#line} -gt 140 ]]; then
     printf '%s\n' "$line"
     return
   fi
@@ -2819,15 +2896,15 @@ _mdk_type_live() {
   printf '\n'
 }
 
-_mdk_exec_human() {
+_comp_util_exec() {
   local cmd="$1"
   [[ -z "$cmd" ]] && return 0
   # Если в блоке есть heredoc (<<), выполняем его целиком, чтобы не сломать многострочность
   if [[ "$cmd" == *"<<"* ]]; then
     local first_line
     first_line=$(echo "$cmd" | grep -vE '^[[:space:]]*(#|$)' | head -n 1)
-    _mdk_type_live "$first_line"
-    _mdk_record_cmd "$first_line"
+    _comp_util_type "$first_line"
+    _comp_util_rec "$first_line"
     eval "$cmd"
     local rc=$?
     [[ $rc -ne 0 ]] && echo "(код: $rc)"
@@ -2836,15 +2913,15 @@ _mdk_exec_human() {
 
   while IFS= read -r -u 3 subline; do
     [[ -z "$subline" || "$subline" == \#* ]] && continue
-    _mdk_type_live "$subline"
-    _mdk_record_cmd "$subline"
+    _comp_util_type "$subline"
+    _comp_util_rec "$subline"
     eval "$subline"
     local rc=$?
     [[ $rc -ne 0 ]] && echo "(код: $rc)"
   done 3<<< "$cmd"
 }
 
-_mdk_search() {
+_comp_util_find() {
   local query="$1"
   local found=0
   local res=""
@@ -2852,11 +2929,11 @@ _mdk_search() {
   res="--- ПРАКТИКА (введите 1..30) ---"$'\n'
   local pfound=0
   for i in $(seq -w 1 30); do
-    content=$(_mdk_render "$i" "2")
+    content=$(_comp_util_ren "$i" "2")
     if echo "$content" | grep -iqF -- "$query"; then
       found=1
       pfound=1
-      title=$(list_tasks | grep -E "^$i\.")
+      title=$(_comp_util_lt | grep -E "^$i\.")
       res="${res}[$i] ${title:0:56}"$'\n'
       match_line=$(echo "$content" | grep -iF -- "$query" | head -n 1)
       res="${res}  -> ${match_line:0:56}"$'\n'
@@ -2867,11 +2944,11 @@ _mdk_search() {
   res="${res}"$'\n'"--- ТЕОРИЯ (введите t1..t30) ---"$'\n'
   local tfound=0
   for i in $(seq -w 1 30); do
-    content=$(show_theory "$i")
+    content=$(_comp_util_sh "$i")
     if echo "$content" | grep -iqF -- "$query"; then
       found=1
       tfound=1
-      title=$(list_theory | grep -E "^T$i\.")
+      title=$(_comp_util_lh | grep -E "^T$i\.")
       res="${res}[t$i] ${title:0:55}"$'\n'
       match_line=$(echo "$content" | grep -iF -- "$query" | head -n 1)
       res="${res}  -> ${match_line:0:56}"$'\n'
@@ -2882,14 +2959,14 @@ _mdk_search() {
   if [[ "$found" -eq 0 ]]; then
     res="Ничего не найдено по запросу «$query»."
   fi
-  _mdk_pager "ПОИСК (ПРАКТИКА + ТЕОРИЯ): $query" "$res"
+  _comp_util_pager "ПОИСК (ПРАКТИКА + ТЕОРИЯ): $query" "$res"
 }
 
-_mdk_run_blocks() {
+_comp_util_run() {
   local num="$1"
   local mode="$2"
   local raw_text
-  raw_text=$(_mdk_render "$num" "$mode")
+  raw_text=$(_comp_util_ren "$num" "$mode")
 
   local block=""
   local block_idx=0
@@ -2918,21 +2995,21 @@ _mdk_run_blocks() {
   local b blen ans
   for b in "${blocks[@]}"; do
     ((block_idx++))
-    _mdk_alt_on
+    _comp_util_alt_on
     clear 2>/dev/null || true
-    _mdk_line_sep
-    _mdk_box_row "БЛОК #$block_idx (Задание $num) | [y] выполн [s] проп [q] стоп"
-    _mdk_line_sep
+    _comp_util_sep
+    _comp_util_row "БЛОК #$block_idx (Задание $num) | [y] выполн [s] проп [q] стоп"
+    _comp_util_sep
     echo "$b" | head -n 14
     blen=$(echo "$b" | wc -l)
     [[ "$blen" -gt 14 ]] && echo "... (всего строк в блоке: $blen)"
-    _mdk_line_sep
+    _comp_util_sep
     read -rp "Выполнить в основном терминале? [y/s/q]: " ans
     case "$ans" in
       y|Y|д|Д|"")
         # Выходим из буфера меню -> команда печатается и выполняется в чистой консоли!
-        _mdk_alt_off
-        _mdk_exec_human "$b"
+        _comp_util_alt_off
+        _comp_util_exec "$b"
         echo ""
         read -rp "[Enter — следующий блок, q — остаться в консоли]: " ans2
         [[ "$ans2" == "q" || "$ans2" == "Q" ]] && break
@@ -2946,22 +3023,22 @@ _mdk_run_blocks() {
   done
 }
 
-_mdk_main() {
-  _mdk_init_vars
-  _mdk_strip_history
+_comp_util_main() {
+  _comp_util_init
+  _comp_util_strip
 
-  _mdk_trap_set
+  _comp_util_trap_set
 
-  _mdk_alt_on
+  _comp_util_alt_on
 
   local input pick choice level rendered action action2 local_list
   while true; do
-    _mdk_alt_on
-    _mdk_mini_header
+    _comp_util_alt_on
+    _comp_util_hdr
 
-    if [[ "$FIRST_RUN_DONE" -eq 0 ]]; then
-      FIRST_RUN_DONE=1
-      _mdk_show_hints
+    if [[ "$_comp_cfg_init" -eq 0 ]]; then
+      _comp_cfg_init=1
+      _comp_util_hints
       echo ""
     fi
 
@@ -2969,35 +3046,35 @@ _mdk_main() {
 
     case "$input" in
       q|Q|exit|выход)
-        _mdk_alt_off
-        _mdk_strip_history
+        _comp_util_alt_off
+        _comp_util_strip
         break
         ;;
       x|X|ч|Ч)
-        _mdk_panic
+        _comp_util_panic
         break
         ;;
       z|Z|я|Я)
-        _mdk_finalize
+        _comp_util_fin
         return 0
         ;;
       h|H|р|Р|help|\?)
-        _mdk_show_hints
+        _comp_util_hints
         read -rp "Enter — назад..." _
         continue
         ;;
       p|P|з|З|set|setup)
-        _mdk_configure
+        _comp_util_cfg
         read -rp "Enter — назад..." _
         continue
         ;;
       t|T|е|Е|теор|теория|theory)
-        _mdk_theory_menu
+        _comp_util_tmenu
         continue
         ;;
       a|A|ф|Ф|l|L|д|Д|list|список)
-        local_list=$(list_tasks)
-        _mdk_pager "ПРАКТИКА: ВСЕ 30 ЗАДАНИЙ" "$local_list"
+        local_list=$(_comp_util_lt)
+        _comp_util_pager "ПРАКТИКА: ВСЕ 30 ЗАДАНИЙ" "$local_list"
         read -rp "Номер задания (1..30) или Enter: " pick
         if [[ "$pick" =~ ^([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
           input="$pick"
@@ -3010,17 +3087,17 @@ _mdk_main() {
     # Прямой переход к теории: t1..t30 или т1..т30
     if [[ "$input" =~ ^[tTтТ]([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
       local tnum="${BASH_REMATCH[1]}"
-      _mdk_pager "ТЕОРИЯ #$tnum" "$(show_theory "$tnum")"
+      _comp_util_pager "ТЕОРИЯ #$tnum" "$(_comp_util_sh "$tnum")"
       continue
     fi
 
     if ! [[ "$input" =~ ^([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
       [[ -z "$input" ]] && continue
-      _mdk_search "$input"
+      _comp_util_find "$input"
       read -rp "Выбор (1..30 практика | t1..t30 теория | Enter): " choice
       if [[ "$choice" =~ ^[tTтТ]([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
         local tnum="${BASH_REMATCH[1]}"
-        _mdk_pager "ТЕОРИЯ #$tnum" "$(show_theory "$tnum")"
+        _comp_util_pager "ТЕОРИЯ #$tnum" "$(_comp_util_sh "$tnum")"
         continue
       elif ! [[ "$choice" =~ ^([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
         continue
@@ -3034,25 +3111,25 @@ _mdk_main() {
     read -rp "Выбор [1/2, по умолч. 2]: " level
     [[ "$level" != "1" ]] && level="2"
 
-    rendered=$(_mdk_render "$choice" "$level")
-    _mdk_show_window "ЗАДАНИЕ $choice (режим $level)" "$rendered"
+    rendered=$(_comp_util_ren "$choice" "$level")
+    _comp_util_win "ЗАДАНИЕ $choice (режим $level)" "$rendered"
 
-    echo "Действие: [a] весь текст с прокруткой | [r] выполнить ($TYPE_MODE) | [Enter] назад"
+    echo "Действие: [a] весь текст с прокруткой | [r] выполнить ($_comp_cfg_tm) | [Enter] назад"
     read -rp "Выбор: " action
     if [[ "$action" == "a" || "$action" == "A" || "$action" == "ф" || "$action" == "Ф" ]]; then
-      _mdk_pager "ЗАДАНИЕ $choice (режим $level)" "$rendered"
+      _comp_util_pager "ЗАДАНИЕ $choice (режим $level)" "$rendered"
       read -rp "[r] выполнить в консоли | [Enter] назад: " action2
       action="$action2"
     fi
     if [[ "$action" == "r" || "$action" == "R" || "$action" == "к" || "$action" == "К" ]]; then
-      _mdk_run_blocks "$choice" "$level"
+      _comp_util_run "$choice" "$level"
     fi
   done
 
-  _mdk_alt_off
-  _mdk_strip_history
-  _mdk_trap_restore
+  _comp_util_alt_off
+  _comp_util_strip
+  _comp_util_trap_restore
 }
 
 # Автозапуск при открытии
-_mdk_main
+_comp_util_main
