@@ -635,6 +635,7 @@ nano /etc/dnsmasq.conf
 #   log-dhcp
 dnsmasq --test
 systemctl enable --now dnsmasq
+systemctl restart dnsmasq
 systemctl status dnsmasq --no-pager
 
 # [КЛИЕНТ] 3. Получение адреса по DHCP (/etc/network/interfaces)
@@ -1148,7 +1149,29 @@ nano /etc/swanctl/conf.d/ssh-ipsec.conf
 systemctl enable --now strongswan
 swanctl --load-all
 
-# [АДМИН-КЛИЕНТ 192.168.1.2] 2. Зеркальный конфиг strongSwan и подъём SA
+# [СЕРВЕР 192.168.1.1] 2. Разрешить IKE/ESP и SSH строго внутри IPsec в nftables (до подъёма SA!)
+nano /etc/nftables.conf
+# Вписать в файл:
+#   #!/usr/sbin/nft -f
+#   flush ruleset
+#   table inet filter {
+#     chain input {
+#       type filter hook input priority 0; policy drop;
+#       iif "lo" accept
+#       ct state established,related accept
+#       ip protocol icmp accept
+#       ip saddr 192.168.1.2 udp dport { 500, 4500 } accept
+#       ip saddr 192.168.1.2 ip protocol esp accept
+#       ip saddr 192.168.1.2 meta ipsec exists tcp dport 22 accept
+#       ip saddr { 192.168.1.2, 192.168.1.3 } tcp dport 80 accept
+#       log prefix "NAP-DROP: " flags all counter drop
+#     }
+#     chain forward { type filter hook forward priority 0; policy drop; }
+#     chain output { type filter hook output priority 0; policy accept; }
+#   }
+nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
+
+# [АДМИН-КЛИЕНТ 192.168.1.2] 3. Зеркальный конфиг strongSwan, подъём SA и проверка SSH через туннель
 nano /etc/swanctl/conf.d/ssh-ipsec.conf
 # Вписать в файл:
 #   connections {
@@ -1183,30 +1206,14 @@ nano /etc/swanctl/conf.d/ssh-ipsec.conf
 systemctl enable --now strongswan
 swanctl --load-all
 swanctl --initiate --child ssh-only
+curl -s http://192.168.1.1
+ssh -o ConnectTimeout=3 root@192.168.1.1
 
-# [СЕРВЕР 192.168.1.1] 3. Разрешить SSH в nftables строго внутри IPsec (meta ipsec exists)
-nano /etc/nftables.conf
-# Вписать в файл:
-#   #!/usr/sbin/nft -f
-#   flush ruleset
-#   table inet filter {
-#     chain input {
-#       type filter hook input priority 0; policy drop;
-#       iif "lo" accept
-#       ct state established,related accept
-#       ip protocol icmp accept
-#       ip saddr 192.168.1.2 udp dport { 500, 4500 } accept
-#       ip saddr 192.168.1.2 ip protocol esp accept
-#       ip saddr 192.168.1.2 meta ipsec exists tcp dport 22 accept
-#       ip saddr { 192.168.1.2, 192.168.1.3 } tcp dport 80 accept
-#       log prefix "NAP-DROP: " flags all counter drop
-#     }
-#     chain forward { type filter hook forward priority 0; policy drop; }
-#     chain output { type filter hook output priority 0; policy accept; }
-#   }
-nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
+# [КЛИЕНТ ОГРАНИЧЕННЫЙ 192.168.1.3] 4. Проверка: HTTP работает, нешифрованный SSH блокируется
+curl -s http://192.168.1.1
+ssh -o ConnectTimeout=3 root@192.168.1.1
 
-# [СЕРВЕР 192.168.1.1] 4. Изучение SA, захвата ESP и журнала NAP-DROP
+# [СЕРВЕР 192.168.1.1] 5. Изучение SA, захвата ESP и журнала NAP-DROP
 swanctl --list-sas
 ip xfrm state && ip xfrm policy
 tcpdump -i ens3 -n esp or port 500 -c 6
@@ -1231,6 +1238,7 @@ nano /etc/sysctl.d/99-ospf.conf
 # Вписать: net.ipv4.ip_forward=1
 sysctl --system
 systemctl enable --now frr
+systemctl restart frr
 
 # [R1] Базовая настройка прямого канала (ens3 -> R2: 10.0.12.1/30)
 hostnamectl set-hostname R1
@@ -1334,8 +1342,9 @@ sleep 6
 vtysh -c "show ip route ospf"
 traceroute -n 10.255.0.2
 ip link set ens3 up
-sleep 6
+sleep 15
 vtysh -c "show ip route ospf"
+traceroute -n 10.255.0.2
 journalctl -u frr -n 40 --no-pager
 EOF
         echo "Защита: Алгоритм Дейкстры (SPF) в OSPF выбирает маршрут с минимальным суммарным cost: прямой канал R1-R2 имеет cost 10, обход через R3 — 100+100=200."
@@ -1502,9 +1511,17 @@ nano /etc/apache2/sites-available/site2.lab.conf
 #   <VirtualHost *:80>
 #       ServerName site2.lab
 #       DocumentRoot /var/www/site2
+#       <Directory /var/www/site2>
+#           AllowOverride All
+#       </Directory>
 #       ErrorLog ${APACHE_LOG_DIR}/site2_error.log
 #       CustomLog ${APACHE_LOG_DIR}/site2_access.log combined
 #   </VirtualHost>
+
+mkdir -p /var/www/site2/err_test
+nano /var/www/site2/err_test/.htaccess
+# Вписать строку для проверки записи ошибки конфигурации в site2_error.log:
+#   InvalidDirectiveTest
 
 a2dissite 000-default.conf
 a2ensite site1.lab.conf site2.lab.conf
@@ -1517,8 +1534,9 @@ nano /etc/hosts
 curl -s http://site1.lab
 curl -s http://site2.lab
 curl -I http://site2.lab/missing_page
+curl -I http://site2.lab/err_test/
 
-# [СЕРВЕР 192.168.1.1] 3. Поиск запросов в access.log и диагностика ошибок в error.log
+# [СЕРВЕР 192.168.1.1] 3. Поиск запросов в access.log и диагностика ошибок в site2_error.log
 tail -n 10 /var/log/apache2/site1_access.log
 tail -n 10 /var/log/apache2/site2_access.log
 tail -n 15 /var/log/apache2/site2_error.log /var/log/apache2/error.log
@@ -1637,6 +1655,7 @@ systemctl enable --now mariadb
 
 mariadb
 # Внутри SQL-консоли выполнить:
+#   SET NAMES utf8mb4;
 #   CREATE DATABASE lab_accounting CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 #   USE lab_accounting;
 #
@@ -1690,7 +1709,7 @@ EOF
       fi
       ;;
 
-16)
+    16)
       echo "--- ЗАДАНИЕ 16: Moodle на Debian 13 (MariaDB, Apache + PHP 8.4) ---"
       echo "Машины: 2 шт. (Debian 13) — Moodle-server (192.168.1.1/24) + Client с браузером (.2)"
       echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt/Moodle — 2-й интерфейс в NAT/Cloud"
@@ -1717,6 +1736,8 @@ EOF
 # [СЕРВЕР 192.168.1.1] 1. Настройка PHP 8.4, загрузка Moodle 5.0 и VirtualHost
 nano /etc/php/8.4/apache2/php.ini
 # Найти (Ctrl+W) max_input_vars, раскомментировать и задать: max_input_vars = 5000
+nano /etc/php/8.4/cli/php.ini
+# Найти (Ctrl+W) max_input_vars, раскомментировать и задать: max_input_vars = 5000
 
 git clone -b MOODLE_500_STABLE --depth 1 https://github.com/moodle/moodle.git /var/www/html/moodle
 mkdir -p /var/moodledata
@@ -1726,7 +1747,7 @@ chmod 750 /var/moodledata
 nano /etc/apache2/sites-available/moodle.conf
 # Вписать в файл:
 #   <VirtualHost *:80>
-#       DocumentRoot /var/www/html/moodle/public
+#       DocumentRoot /var/www/html/moodle
 #       <Directory /var/www/html/moodle>
 #           AllowOverride All
 #           Require all granted
@@ -1734,15 +1755,18 @@ nano /etc/apache2/sites-available/moodle.conf
 #       ErrorLog ${APACHE_LOG_DIR}/moodle_error.log
 #       CustomLog ${APACHE_LOG_DIR}/moodle_access.log combined
 #   </VirtualHost>
-# (Примечание: если в выбранной ревизии Moodle нет папки public, указать DocumentRoot /var/www/html/moodle)
 
 a2dissite 000-default.conf && a2ensite moodle.conf
 apache2ctl configtest && systemctl reload apache2
 
-# [КЛИЕНТ 192.168.1.2] 2. Открыть http://192.168.1.1 в браузере, пройти мастер и создать курс с фамилией:
-#   Курс: Администрирование — Студент И.И. 9САД-2.24
+# [КЛИЕНТ 192.168.1.2] 2. Завершить первичную установку Moodle в браузере (до запроса SELECT!):
+#   1) Открыть http://192.168.1.1 -> выбрать язык (ru), каталог данных: /var/moodledata
+#   2) Драйвер БД: MariaDB (native/mariadb)
+#   3) Хост БД: localhost | Имя БД: moodle | Пользователь: moodleuser | Пароль: MoodlePass123!
+#   4) Задать пароль администратора Moodle и создать курс:
+#      Полное название курса: Администрирование — Студент И.И. 9САД-2.24
 
-# [СЕРВЕР 192.168.1.1] 3. Перезапуск служб и проверка сохранности данных в СУБД
+# [СЕРВЕР 192.168.1.1] 3. После завершения веб-установки: перезапуск служб и проверка таблицы mdl_course
 systemctl restart mariadb apache2
 systemctl is-active mariadb apache2
 mariadb -u moodleuser -pMoodlePass123! moodle -e "SELECT id, fullname FROM mdl_course;"
@@ -1986,9 +2010,11 @@ EOF
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 # [СЕРВЕР 192.168.1.1] 1. Базовая входящая политика nftables (доступны SSH и HTTP)
+systemctl stop apache2 2>/dev/null
 apt update && apt install -y nftables nginx openssh-server
+mkdir -p /var/www/html
 nano /var/www/html/index.html
-# Вписать: Firewall Test — Студент И.И. 9САД-2.24
+# Вписать в /var/www/html/index.html: Firewall Test — Студент И.И. 9САД-2.24
 systemctl enable --now nginx ssh nftables
 
 nano /etc/nftables.conf
@@ -2009,10 +2035,11 @@ nano /etc/nftables.conf
 #   }
 nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
 
-# [КЛИЕНТ 192.168.1.2] 2. Проверка обоих сервисов со второго узла
+# [КЛИЕНТ 192.168.1.2] 2. Проверка разрешённых (80, 22) и закрытых (8080) портов со второго узла
 apt update && apt install -y curl openssh-client
 curl -s http://192.168.1.1
 ssh -o ConnectTimeout=3 root@192.168.1.1
+curl --connect-timeout 3 http://192.168.1.1:8080
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
@@ -2041,14 +2068,16 @@ nano /etc/nftables.conf
 nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
 systemctl restart nftables
 
-# [АДМИН-КЛИЕНТ 192.168.1.2] 2. Разрешённые HTTP и SSH
+# [АДМИН-КЛИЕНТ 192.168.1.2] 2. Разрешённые HTTP и SSH, запрещённый порт 8080
 curl -s http://192.168.1.1
 ssh -o ConnectTimeout=3 root@192.168.1.1
+curl --connect-timeout 3 http://192.168.1.1:8080
 
-# [КЛИЕНТ 192.168.1.3] 3. Проверка: HTTP разрешён, а SSH и закрытые порты блокируются
+# [КЛИЕНТ 192.168.1.3] 3. Проверка: HTTP разрешён, а SSH и порт 8080 блокируются и логируются
 apt update && apt install -y curl openssh-client
 curl -s http://192.168.1.1
 ssh -o ConnectTimeout=3 root@192.168.1.1
+curl --connect-timeout 3 http://192.168.1.1:8080
 
 # [СЕРВЕР 192.168.1.1] 4. Проверка счётчиков правил и журнала ядра
 nft -a list ruleset
@@ -2149,7 +2178,8 @@ systemctl enable --now mariadb apache2
 
 mariadb
 # Внутри выполнить:
-#   CREATE DATABASE notesdb;
+#   SET NAMES utf8mb4;
+#   CREATE DATABASE notesdb CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 #   CREATE USER 'notes'@'localhost' IDENTIFIED BY 'Notes123!';
 #   GRANT ALL ON notesdb.* TO 'notes'@'localhost';
 #   USE notesdb;
@@ -2161,7 +2191,7 @@ rm -f /var/www/html/index.html
 nano /var/www/html/index.php
 # Вписать:
 #   <?php
-#   $pdo = new PDO('mysql:host=localhost;dbname=notesdb', 'notes', 'Notes123!');
+#   $pdo = new PDO('mysql:host=localhost;dbname=notesdb;charset=utf8mb4', 'notes', 'Notes123!');
 #   foreach ($pdo->query('SELECT id, author FROM records') as $r) {
 #     echo "<p>{$r['id']}: {$r['author']}</p>";
 #   }
@@ -2223,7 +2253,7 @@ ss -tlnp | grep -E "9090|9100"
 #   Disk: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} * 100
 
 # [TARGET-NODE2 192.168.1.2] 2. Подготовка агента мониторинга на втором узле
-apt update && apt install -y prometheus-node-exporter stress-ng
+apt update && apt install -y prometheus-node-exporter stress-ng curl
 systemctl enable --now prometheus-node-exporter
 curl -s http://127.0.0.1:9100/metrics | head -n 10
 EOF
@@ -2239,7 +2269,7 @@ nano /etc/prometheus/alerts.yml
 #       rules:
 #         - alert: HighCpuLoad
 #           expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100) > 80
-#           for: 1m
+#           for: 30s
 #           labels:
 #             severity: warning
 #           annotations:
@@ -2271,7 +2301,7 @@ curl -s http://127.0.0.1:9090/api/v1/targets | grep -E "192.168.1.2|health"
 curl -s http://127.0.0.1:9090/api/v1/alerts | tee ~/cpu_alert_event.json
 # В браузере сохранить скриншот графика пика на http://192.168.1.1:9090/graph и статуса FIRING на /alerts
 EOF
-        echo "Защита: Выдержка for: 1m отсекает кратковременный всплеск (статус гаснет на стадии PENDING); переход в FIRING означает устойчивую перегрузку узла дольше порога времени."
+        echo "Защита: Выдержка for: 30s отсекает кратковременный всплеск (статус гаснет на стадии PENDING); переход в FIRING означает устойчивую перегрузку узла дольше порога времени."
       fi
       ;;
 
@@ -2291,7 +2321,7 @@ systemctl enable --now nginx
 
 # [КЛИЕНТ 192.168.1.2] 2. Генерация HTTP- и DNS-трафика
 apt update && apt install -y curl dnsutils
-for i in {1..5}; do curl -s http://192.168.1.1 > /dev/null; dig @192.168.1.1 test.local +time=1 +tries=1 > /dev/null; done
+for i in {1..5}; do dig @192.168.1.1 test.local +time=1 +tries=1 > /dev/null; curl -s http://192.168.1.1 > /dev/null; done
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
@@ -2593,7 +2623,8 @@ samba-tool user create student1 'StudPass123!' --userou="OU=students" --surname=
 samba-tool user create outsider1 'OutPass123!' --userou="OU=students"
 samba-tool group addmembers lab_9sad224 student1
 
-# [КЛИЕНТ 192.168.1.2] 2. Установка пакетов (до смены DNS!) и проверка разрешения домена и SRV
+# [КЛИЕНТ 192.168.1.2] 2. Имя узла, установка пакетов (до смены DNS!) и проверка разрешения домена и SRV
+hostnamectl set-hostname cli1.college.test
 DEBIAN_FRONTEND=noninteractive apt update && apt install -y dnsutils realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
 nano /etc/resolv.conf
 # Вписать:
@@ -2626,7 +2657,10 @@ nano /etc/samba/smb.conf
 systemctl restart samba-ad-dc
 
 # [КЛИЕНТ 192.168.1.2] 2. Ввод в домен через SSSD, вход пользователем и проверка доступа к шаре
-hostnamectl set-hostname cli1.college.test
+nano /etc/resolv.conf
+# Убедиться, что указан DNS домена:
+#   search college.test
+#   nameserver 192.168.1.1
 nano /etc/chrony/chrony.conf
 # Добавить строку: server 192.168.1.1 iburst
 systemctl restart chrony
