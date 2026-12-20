@@ -131,23 +131,11 @@ _comp_util_strip() {
   fi
 }
 
-_comp_util_rec() {
-  local cmd="$1"
-  local line
-  while IFS= read -r line; do
-    [[ -z "$line" || "$line" == \#* ]] && continue
-    [[ ${#line} -gt 220 ]] && continue
-    history -s -- "$line" 2>/dev/null || true
-  done <<< "$cmd"
-  history -a 2>/dev/null || true
-}
-
-# [x] Кнопка паники (Ctrl+C или x): мгновенно прячет меню, чистит скролл и показывает обычный вывод
+# [x] Кнопка паники (Ctrl+C или x): мгновенно прячет меню и показывает обычный вывод
 _comp_util_panic() {
   _comp_util_alt_off
   _comp_util_strip
   clear 2>/dev/null || true
-  printf '\e[3J' 2>/dev/null || true
   ip -br a 2>/dev/null || hostname
 }
 
@@ -167,23 +155,21 @@ _comp_util_fin() {
     history -r "$hf" 2>/dev/null || true
   fi
   clear 2>/dev/null || true
-  printf '\e[3J' 2>/dev/null || true
   ip -br a 2>/dev/null || hostname
   unset -f m _comp_util_main _comp_util_init _comp_util_alt_on _comp_util_alt_off \
            _comp_util_hi_set _comp_util_hi_restore \
            _comp_util_trap_set _comp_util_trap_restore _comp_util_exit_restore \
-           _comp_util_strip _comp_util_rec _comp_util_panic _comp_util_fin \
+           _comp_util_strip _comp_util_panic _comp_util_fin \
            _comp_util_sep _comp_util_row _comp_util_net_info \
            _comp_util_role_lbl _comp_util_role_ask _comp_util_role_filter \
-           _comp_util_color _comp_util_hl _comp_util_win _comp_util_pager \
+           _comp_util_win _comp_util_pager \
            _comp_util_hints _comp_util_vars _comp_util_cfg _comp_util_hdr \
-           _comp_util_type _comp_util_exec _comp_util_find _comp_util_run \
-           _comp_util_verify _comp_util_open_task \
+           _comp_util_find _comp_util_verify _comp_util_open_task \
            _comp_util_lt _comp_util_st _comp_util_lh _comp_util_sh \
            _comp_util_tmenu _comp_util_ren 2>/dev/null || true
   unset _comp_cfg_alt _comp_cfg_int_s _comp_cfg_int_o _comp_cfg_exit_s _comp_cfg_exit_o \
         _comp_cfg_hi_s _comp_cfg_hi_was _comp_cfg_hi_o \
-        _comp_cfg_auth _comp_cfg_if _comp_cfg_wan _comp_cfg_ip _comp_cfg_tm \
+        _comp_cfg_auth _comp_cfg_if _comp_cfg_wan \
         _comp_cfg_role _comp_cfg_init _comp_cfg_w _comp_cfg_max 2>/dev/null || true
 }
 
@@ -192,10 +178,13 @@ m() {
   _comp_util_main
 }
 
-# --- Безопасное автоопределение LAN и WAN интерфейсов стенда ---
+# --- Инициализация UTF-8 и параметров стенда (ens3 остаётся нетронутым) ---
 _comp_util_init() {
   local cur_loc="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
   if [[ "$cur_loc" != *[Uu][Tt][Ff]*8* ]]; then
+    if [[ "${LC_ALL:-}" == "C" || "${LC_ALL:-}" == "POSIX" ]]; then
+      unset LC_ALL
+    fi
     if locale -a 2>/dev/null | grep -iq '^C\.utf-\?8$'; then
       export LC_CTYPE=C.UTF-8
     elif locale -a 2>/dev/null | grep -iq '^en_US\.utf-\?8$'; then
@@ -204,25 +193,12 @@ _comp_util_init() {
   fi
 
   if [[ -z "${_comp_cfg_if:-}" ]]; then
-    local wan_if auto_if auto_ip
-    wan_if=$(ip -o -4 route show to default 2>/dev/null | awk '{print $5}' | head -n1)
-    auto_if=$(ip -br link show 2>/dev/null | awk -v w="$wan_if" '$1 !~ /^lo/ && $1 != w {split($1,a,"@"); print a[1]; exit}')
-    if [[ -z "$auto_if" ]]; then
-      auto_if="${wan_if:-ens3}"
-      wan_if=""
-    fi
-
-    auto_ip=$(ip -o -4 addr show dev "$auto_if" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)
-    [[ -z "$auto_ip" ]] && auto_ip="192.168.1.1"
-
     _comp_cfg_auth="Студент И.И. 9САД-2.24"
-    _comp_cfg_if="$auto_if"
-    _comp_cfg_wan="$wan_if"
-    _comp_cfg_ip="$auto_ip"
-    _comp_cfg_tm="live"
+    _comp_cfg_if="ens3"
+    _comp_cfg_wan=""
     _comp_cfg_role="all"
     _comp_cfg_init=0
-    _comp_cfg_w=68
+    _comp_cfg_w=76
     _comp_cfg_max=14
   fi
 }
@@ -231,7 +207,7 @@ _comp_util_sep() {
   printf '%*s\n' "$_comp_cfg_w" '' | tr ' ' '-'
 }
 
-# Выравнивание правой границы строго по числу символов (корректно для UTF-8 кириллицы)
+# Выравнивание правой границы строго по числу символов ${#msg} (ровная кириллица UTF-8)
 _comp_util_row() {
   local raw="$1"
   local inner=$(( _comp_cfg_w - 4 ))
@@ -244,20 +220,24 @@ _comp_util_row() {
 
 _comp_util_role_lbl() {
   case "${1:-$_comp_cfg_role}" in
-    srv) printf 'УЗЕЛ1:СЕРВЕР' ;;
-    cli) printf 'УЗЕЛ2+:КЛИЕНТ' ;;
-    *)   printf 'ВСЕ УЗЛЫ' ;;
+    srv) printf 'Сервер' ;;
+    cli) printf 'Клиент' ;;
+    *)   printf 'Все' ;;
   esac
 }
 
 _comp_util_net_info() {
-  local lan_ip wan_ip wan_str
+  local lan_ip wan_if wan_ip wan_str
   lan_ip=$(ip -o -4 addr show dev "$_comp_cfg_if" 2>/dev/null | awk '{print $4}' | head -n1)
   [[ -z "$lan_ip" ]] && lan_ip="нет IP"
-  if [[ -n "${_comp_cfg_wan:-}" && "$_comp_cfg_wan" != "$_comp_cfg_if" ]]; then
-    wan_ip=$(ip -o -4 addr show dev "$_comp_cfg_wan" 2>/dev/null | awk '{print $4}' | head -n1)
+  wan_if="${_comp_cfg_wan:-}"
+  if [[ -z "$wan_if" ]]; then
+    wan_if=$(ip -o -4 route show to default 2>/dev/null | awk '{print $5}' | head -n1)
+  fi
+  if [[ -n "$wan_if" && "$wan_if" != "$_comp_cfg_if" ]]; then
+    wan_ip=$(ip -o -4 addr show dev "$wan_if" 2>/dev/null | awk '{print $4}' | head -n1)
     [[ -z "$wan_ip" ]] && wan_ip="нет IP"
-    wan_str="${_comp_cfg_wan}(${wan_ip})"
+    wan_str="${wan_if}(${wan_ip})"
   else
     wan_str="-"
   fi
@@ -267,12 +247,12 @@ _comp_util_net_info() {
 _comp_util_role_ask() {
   local rpick
   echo ""
-  echo "Фильтр роли ВМ: [1] ВСЕ узлы  [2] Узел 1 (Сервер/DC/Master/Control/R1)  [3] Узел 2+ (Клиент/Replica/Proxy/Managed/R2-R3)"
+  echo "Фильтр роли узла: [1] Все  [2] Только Сервер  [3] Только Клиент"
   read -rp "Выбор [1/2/3, Enter — переключить по кругу]: " rpick
   case "$rpick" in
-    1|a|A|all) _comp_cfg_role="all" ;;
-    2|s|S|srv) _comp_cfg_role="srv" ;;
-    3|c|C|cli) _comp_cfg_role="cli" ;;
+    1|a|A|all|ф|Ф) _comp_cfg_role="all" ;;
+    2|s|S|srv|ы|Ы) _comp_cfg_role="srv" ;;
+    3|c|C|cli|с|С) _comp_cfg_role="cli" ;;
     *)
       case "$_comp_cfg_role" in
         all) _comp_cfg_role="srv" ;;
@@ -298,7 +278,7 @@ _comp_util_role_filter() {
         fi
       done <<< "$text"
       echo ""
-      echo "# [ИНФО] Это задание выполняется на 1 сервере (2-я клиентская ВМ не нужна; нажмите [f] для режима ВСЕ/СЕРВЕР)."
+      echo "# [ИНФО] Это задание выполняется на 1 сервере (2-я клиентская ВМ не нужна; нажмите [f] для режима Все / Сервер)."
       return
     fi
     printf '%s\n' "$text"
@@ -312,7 +292,7 @@ _comp_util_role_filter() {
       printf '%s\n' "$line"
       continue
     fi
-    if [[ "$line" =~ ^#[[:space:]]*\[([^\]]+)\] ]]; then
+    if [[ "$line" =~ ^#[[:space:]]*\[([^]]+)\] ]]; then
       local tag="${BASH_REMATCH[1]}"
       case "$tag" in
         "ОБА УЗЛА"*|"НА ВСЕХ"*)
@@ -332,115 +312,37 @@ _comp_util_role_filter() {
   done <<< "$text"
 }
 
-# ANSI-подсветка синтаксиса (роли, команды, строки конфига для nano, статусы [OK]/[FAIL])
-_comp_util_color() {
-  local text="$1"
-  local c_rst=$'\e[0m'
-  local c_hdr=$'\e[1;36m'
-  local c_meta=$'\e[0;36m'
-  local c_srv=$'\e[1;96m'
-  local c_cli=$'\e[1;33m'
-  local c_all=$'\e[1;35m'
-  local c_cfg=$'\e[0;96m'
-  local c_hnt=$'\e[0;33m'
-  local c_cmt=$'\e[0;90m'
-  local c_cmd=$'\e[1;32m'
-  local c_ok=$'\e[1;32m'
-  local c_err=$'\e[1;31m'
-  local line
-
-  while IFS= read -r line; do
-    if [[ -z "$line" ]]; then
-      echo ""
-    elif [[ "$line" == ---* || "$line" == ===* ]]; then
-      printf '%s%s%s\n' "$c_hdr" "$line" "$c_rst"
-    elif [[ "$line" == Машины:* || "$line" == Схема:* ]]; then
-      printf '%s%s%s\n' "$c_meta" "$line" "$c_rst"
-    elif [[ "$line" == Защита:* ]]; then
-      printf '%s%s%s\n' "$c_cli" "$line" "$c_rst"
-    elif [[ "$line" == "[OK]"* ]]; then
-      printf '%s%s%s\n' "$c_ok" "$line" "$c_rst"
-    elif [[ "$line" == "[FAIL]"* ]]; then
-      printf '%s%s%s\n' "$c_err" "$line" "$c_rst"
-    elif [[ "$line" == "[INFO]"* ]]; then
-      printf '%s%s%s\n' "$c_cli" "$line" "$c_rst"
-    elif [[ "$line" =~ ^#[[:space:]]*\[(ОБА\ УЗЛА|НА\ ВСЕХ) ]]; then
-      printf '%s%s%s\n' "$c_all" "$line" "$c_rst"
-    elif [[ "$line" =~ ^#[[:space:]]*\[(КЛИЕНТ|АДМИН-КЛИЕНТ|REPLICA|APP-CLIENT|PROXY|NODE\ 2|MANAGED|SERVER\ 2|BACKUP-SERVER|TARGET-NODE2|WEB-SERVER|R2|R3) ]]; then
-      printf '%s%s%s\n' "$c_cli" "$line" "$c_rst"
-    elif [[ "$line" =~ ^#[[:space:]]*\[ ]]; then
-      printf '%s%s%s\n' "$c_srv" "$line" "$c_rst"
-    elif [[ "$line" =~ ^#[[:space:]]{2,} ]]; then
-      printf '%s%s%s\n' "$c_cfg" "$line" "$c_rst"
-    elif [[ "$line" =~ ^#[[:space:]]*(Вписать|Добавить|Дописать|Заменить|Поменять|Найти|Внутри|Интерактивно) ]]; then
-      printf '%s%s%s\n' "$c_hnt" "$line" "$c_rst"
-    elif [[ "$line" == \#* ]]; then
-      printf '%s%s%s\n' "$c_cmt" "$line" "$c_rst"
-    elif [[ "$line" == "• "* && "$line" == *:* ]]; then
-      local b_head="${line%%:*}:"
-      local b_tail="${line#*:}"
-      printf '%s%s%s%s\n' "$c_hdr" "$b_head" "$c_rst" "$b_tail"
-    elif [[ "$line" =~ ^[0-9]{2}\.\  || "$line" =~ ^T[0-9]{2}\.\  ]]; then
-      local n_head="${line%%.*}."
-      local n_tail="${line#*.}"
-      printf '%s%s%s%s\n' "$c_hdr" "$n_head" "$c_rst" "$n_tail"
-    else
-      if [[ "$line" == *"   #"* ]]; then
-        local cmd_part="${line%%   #*}"
-        local cmt_part="   #${line#*   #}"
-        printf '%s%s%s%s%s\n' "$c_cmd" "$cmd_part" "$c_hnt" "$cmt_part" "$c_rst"
-      else
-        printf '%s%s%s\n' "$c_cmd" "$line" "$c_rst"
-      fi
-    fi
-  done <<< "$text"
-}
-
-# Подсветка найденного слова в результатах поиска
-_comp_util_hl() {
-  local text="$1"
-  local q="$2"
-  [[ -z "$q" ]] && { printf '%s\n' "$text"; return; }
-  local esc_q
-  esc_q=$(printf '%s' "$q" | sed 's/[][\/.^$*+?(){}|]/\\&/g')
-  printf '%s\n' "$text" | sed -E "s/(${esc_q})/"$'\e[1;30;43m'"\1"$'\e[0m'"/Ig"
-}
-
-# Бесследный просмотр с прокруткой и поддержкой ANSI-цветов
+# Монохромный просмотр с прокруткой в less (без ANSI-кодов)
 _comp_util_pager() {
   local title="$1"
   local content="$2"
-  local raw_mode="${3:-0}"
-  local view_body="$content"
-  [[ "$raw_mode" -eq 0 ]] && view_body=$(_comp_util_color "$content")
 
   if command -v less >/dev/null 2>&1; then
     {
       _comp_util_sep
       _comp_util_row "$title  (Стрелки/PgUp/PgDn, q — назад)"
       _comp_util_sep
-      printf '%s\n' "$view_body"
-    } | LESSCHARSET=utf-8 LESSHISTFILE=- LESSSECURE=1 less -R -X -K
+      printf '%s\n' "$content"
+    } | LESSCHARSET=utf-8 LESSHISTFILE=- LESSSECURE=1 less -X -K
   else
-    printf '%s\n' "$view_body" | more
+    printf '%s\n' "$content" | more
   fi
 }
 
 _comp_util_win() {
   local title="$1"
   local body="$2"
-  local colored l total
-  colored=$(_comp_util_color "$body")
+  local l total
   echo ""
   _comp_util_sep
   _comp_util_row "$title"
   _comp_util_sep
-  echo "$colored" | head -n "$_comp_cfg_max" | while IFS= read -r l; do
+  printf '%s\n' "$body" | head -n "$_comp_cfg_max" | while IFS= read -r l; do
     printf "  %s\n" "$l"
   done
-  total=$(echo "$body" | wc -l)
+  total=$(printf '%s\n' "$body" | wc -l)
   if [[ "$total" -gt "$_comp_cfg_max" ]]; then
-    echo "  ... (ещё $((total - _comp_cfg_max)) строк — [a] весь текст | [r] выполнить | [v] проверить)"
+    echo "  ... (ещё $((total - _comp_cfg_max)) строк — [a] весь текст | [v] проверить | [f] роль)"
   fi
   _comp_util_sep
 }
@@ -457,38 +359,35 @@ _comp_util_hints() {
   3. Быстрые шорткаты прямо из строки ввода:
      • 1..30  — карточка задания   • 14a  — сразу весь текст №14
      • 14s    — №14 только Сервер  • 14c  — №14 только Клиент
-     • v14    — самопроверка №14   • r14  — выполнить №14
-     • t1..30 — вопрос теории      • слово — поиск с подсветкой
-  4. [f] — фильтр роли ВМ (ВСЕ / СЕРВЕР / КЛИЕНТ) | [v] — чек-лист
-  5. [x] или Ctrl+C — ПАНИКА | [z] — ФИНАЛ (полная самоликвидация).
+     • v14    — самопроверка №14   • t1..30 — вопрос теории
+     • слово  — поиск по всем практикам и теории
+  4. [f] — фильтр роли (Все / Сервер / Клиент) | [v] — чек-лист [OK]/[FAIL]
+  5. [x] или Ctrl+C — скрыть меню | [z] — ФИНАЛ (полная выгрузка).
 HNT
   _comp_util_sep
 }
 
 _comp_util_vars() {
   local text="$1"
-  local num="${2#0}"
   text="${text//Студент И.И. 9САД-2.24/$_comp_cfg_auth}"
-  if [[ "$num" != "10" ]]; then
-    text="${text//ens3/$_comp_cfg_if}"
-  fi
   printf '%s\n' "$text"
 }
 
 _comp_util_cfg() {
   echo ""
   _comp_util_sep
-  _comp_util_row "[P] НАСТРОЙКИ СТЕНДА"
+  _comp_util_row "[P] НАСТРОЙКИ СПРАВОЧНИКА"
   _comp_util_sep
-  local v_auth v_if v_wan v_ip v_tm
-  read -rp "Фамилия/группа [$_comp_cfg_auth]: " v_auth; [[ -n "$v_auth" ]] && _comp_cfg_auth="$v_auth"
-  read -rp "LAN-интерфейс лабы [$_comp_cfg_if]: " v_if; [[ -n "$v_if" ]] && _comp_cfg_if="$v_if"
-  read -rp "WAN/NAT-интерфейс [${_comp_cfg_wan:--}] (- если нет): " v_wan
-  if [[ "$v_wan" == "-" ]]; then _comp_cfg_wan=""; elif [[ -n "$v_wan" ]]; then _comp_cfg_wan="$v_wan"; fi
-  read -rp "Локальный IP [$_comp_cfg_ip]: " v_ip; [[ -n "$v_ip" ]] && _comp_cfg_ip="$v_ip"
+  local v_auth v_wan
+  read -rp "Фамилия/группа [$_comp_cfg_auth]: " v_auth
+  [[ -n "$v_auth" ]] && _comp_cfg_auth="$v_auth"
+  read -rp "WAN/NAT-интерфейс для шапки [${_comp_cfg_wan:-авто}] (- сброс в авто): " v_wan
+  if [[ "$v_wan" == "-" ]]; then
+    _comp_cfg_wan=""
+  elif [[ -n "$v_wan" ]]; then
+    _comp_cfg_wan="$v_wan"
+  fi
   _comp_util_role_ask
-  read -rp "Ввод команд [1=живая печать / 2=быстро]: " v_tm
-  if [[ "$v_tm" == "2" ]]; then _comp_cfg_tm="fast"; else _comp_cfg_tm="live"; fi
   _comp_util_sep
 }
 
@@ -497,7 +396,7 @@ _comp_util_hdr() {
   _comp_util_sep
   _comp_util_row "МДК 02.01 (1..30) | $_comp_cfg_auth"
   _comp_util_row "$(_comp_util_net_info)"
-  _comp_util_row "[1-30/14a/v14/слово] [a]пр [t]теор [f]роль [p]опц [x]пан [z]фин"
+  _comp_util_row "[1-30 | 14a/14s/14c/v14 | слово] [a]пр [t]теор [f]роль [p]опц [x] [z]"
   _comp_util_sep
 }
 
@@ -3530,12 +3429,12 @@ _comp_util_verify() {
 }
 
 _comp_util_tmenu() {
-  local tinp tlist tpick tres i content title mlines colored_res
+  local tinp tlist tpick tres i content title mlines ml
   while true; do
     _comp_util_alt_on
     clear 2>/dev/null || true
     _comp_util_sep
-    _comp_util_row "ТЕОРИЯ МДК 02.01 (1..30) | Прокрутка: Стрелки / q"
+    _comp_util_row "ТЕОРИЯ МДК 02.01 (1..30) | Прокрутка: Стрелки / PgUp / PgDn / q"
     _comp_util_row "[1-30] вопрос | [a] все 30 | [слово] поиск | [q] назад"
     _comp_util_sep
     read -rp "Теория (1..30 / слово / [a] все / [q] назад): " tinp || break
@@ -3561,14 +3460,14 @@ _comp_util_tmenu() {
       continue
     fi
 
-    # Поиск по всем 30 теоретическим вопросам с подсветкой совпадений
+    # Поиск по всем 30 теоретическим вопросам без обрезки строк
     tres=""
-    for i in $(seq -w 1 30); do
+    for i in {01..30}; do
       content=$(_comp_util_sh "$i")
       if echo "$content" | grep -iqF -- "$tinp"; then
         title=$(_comp_util_lh | grep -E "^T$i\.")
         tres+="${title}"$'\n'
-        mlines=$(echo "$content" | grep -iF -- "$tinp" | head -n 2)
+        mlines=$(echo "$content" | grep -iF -- "$tinp" | head -n 4)
         while IFS= read -r ml; do
           [[ -n "$ml" ]] && tres+="  -> ${ml}"$'\n'
         done <<< "$mlines"
@@ -3577,8 +3476,7 @@ _comp_util_tmenu() {
     if [[ -z "$tres" ]]; then
       _comp_util_pager "ПОИСК ПО ТЕОРИИ: $tinp" "В теории ничего не найдено по запросу «$tinp»."
     else
-      colored_res=$(_comp_util_hl "$(_comp_util_color "$tres")" "$tinp")
-      _comp_util_pager "ПОИСК ПО ТЕОРИИ: $tinp" "$colored_res" 1
+      _comp_util_pager "ПОИСК ПО ТЕОРИИ: $tinp" "$tres"
     fi
     read -rp "Номер вопроса (1..30) или Enter: " tpick
     if [[ "$tpick" =~ ^[tTтТ]?([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
@@ -3593,72 +3491,26 @@ _comp_util_ren() {
   local mode="$2"
   local role_override="${3:-$_comp_cfg_role}"
   local sub
-  sub=$(_comp_util_vars "$(_comp_util_st "$num" "$mode")" "$num")
+  sub=$(_comp_util_vars "$(_comp_util_st "$num" "$mode")")
   _comp_util_role_filter "$sub" "$role_override"
-}
-
-# Живая печать команды как при ручном вводе
-_comp_util_type() {
-  local line="$1"
-  local host_s prompt
-  host_s=$(hostname -s 2>/dev/null || echo debian)
-  prompt="${USER:-root}@${host_s}:~# "
-  printf '%s' "$prompt"
-  if [[ "$_comp_cfg_tm" == "fast" || ${#line} -gt 140 ]]; then
-    printf '%s\n' "$line"
-    return
-  fi
-  local i ch delay
-  for (( i=0; i<${#line}; i++ )); do
-    ch="${line:$i:1}"
-    printf '%s' "$ch"
-    delay="0.0$(( (RANDOM % 5) + 2 ))"
-    sleep "$delay" 2>/dev/null || true
-  done
-  printf '\n'
-}
-
-_comp_util_exec() {
-  local cmd="$1"
-  [[ -z "$cmd" ]] && return 0
-  if [[ "$cmd" == *"<<"* ]]; then
-    local first_line
-    first_line=$(echo "$cmd" | grep -vE '^[[:space:]]*(#|$)' | head -n 1)
-    _comp_util_type "$first_line"
-    _comp_util_rec "$first_line"
-    eval "$cmd"
-    local rc=$?
-    [[ $rc -ne 0 ]] && echo "(код: $rc)"
-    return
-  fi
-
-  local subline
-  while IFS= read -r -u 3 subline; do
-    [[ -z "$subline" || "$subline" == \#* ]] && continue
-    _comp_util_type "$subline"
-    _comp_util_rec "$subline"
-    eval "$subline"
-    local rc=$?
-    [[ $rc -ne 0 ]] && echo "(код: $rc)"
-  done 3<<< "$cmd"
 }
 
 _comp_util_find() {
   local query="$1"
   local found=0
   local res=""
-  local i content title mlines ml colored_res
+  local i content title mlines ml
 
   res="--- ПРАКТИКА (введите 1..30 | 14a | 14s | 14c | v14) ---"$'\n'
   local pfound=0
-  for i in $(seq -w 1 30); do
+  for i in {01..30}; do
     content=$(_comp_util_ren "$i" "2" "all")
     if echo "$content" | grep -iqF -- "$query"; then
       found=1
       pfound=1
       title=$(_comp_util_lt | grep -E "^$i\.")
       res+="${title}"$'\n'
-      mlines=$(echo "$content" | grep -iF -- "$query" | head -n 3)
+      mlines=$(echo "$content" | grep -iF -- "$query" | head -n 4)
       while IFS= read -r ml; do
         [[ -n "$ml" ]] && res+="  -> ${ml}"$'\n'
       done <<< "$mlines"
@@ -3668,14 +3520,14 @@ _comp_util_find() {
 
   res+=""$'\n'"--- ТЕОРИЯ (введите t1..t30) ---"$'\n'
   local tfound=0
-  for i in $(seq -w 1 30); do
+  for i in {01..30}; do
     content=$(_comp_util_sh "$i")
     if echo "$content" | grep -iqF -- "$query"; then
       found=1
       tfound=1
       title=$(_comp_util_lh | grep -E "^T$i\.")
       res+="${title}"$'\n'
-      mlines=$(echo "$content" | grep -iF -- "$query" | head -n 2)
+      mlines=$(echo "$content" | grep -iF -- "$query" | head -n 4)
       while IFS= read -r ml; do
         [[ -n "$ml" ]] && res+="  -> ${ml}"$'\n'
       done <<< "$mlines"
@@ -3686,70 +3538,8 @@ _comp_util_find() {
   if [[ "$found" -eq 0 ]]; then
     _comp_util_pager "ПОИСК: $query" "Ничего не найдено по запросу «$query»."
   else
-    colored_res=$(_comp_util_hl "$(_comp_util_color "$res")" "$query")
-    _comp_util_pager "ПОИСК (ПРАКТИКА + ТЕОРИЯ): $query" "$colored_res" 1
+    _comp_util_pager "ПОИСК (ПРАКТИКА + ТЕОРИЯ): $query" "$res"
   fi
-}
-
-_comp_util_run() {
-  local num="$1"
-  local mode="$2"
-  local role_use="${3:-$_comp_cfg_role}"
-  local raw_text
-  raw_text=$(_comp_util_ren "$num" "$mode" "$role_use")
-
-  local block=""
-  local block_idx=0
-  local blocks=()
-  local line
-
-  while IFS= read -r line; do
-    if [[ "$line" == ---* || "$line" == ===* || "$line" == Защита:* || "$line" == Узлы:* || "$line" == Машины:* || "$line" == Схема:* ]]; then
-      continue
-    fi
-    if [[ -z "$line" ]]; then
-      if [[ -n "$block" ]]; then
-        blocks+=("$block")
-        block=""
-      fi
-    else
-      if [[ -z "$block" ]]; then
-        block="$line"
-      else
-        block="$block"$'\n'"$line"
-      fi
-    fi
-  done <<< "$raw_text"
-  [[ -n "$block" ]] && blocks+=("$block")
-
-  local b blen ans ans2
-  for b in "${blocks[@]}"; do
-    ((block_idx++))
-    _comp_util_alt_on
-    clear 2>/dev/null || true
-    _comp_util_sep
-    _comp_util_row "БЛОК #$block_idx (Задание $num | $(_comp_util_role_lbl "$role_use")) [y]вып [s]проп [q]стоп"
-    _comp_util_sep
-    _comp_util_color "$b" | head -n 14
-    blen=$(echo "$b" | wc -l)
-    [[ "$blen" -gt 14 ]] && echo "... (всего строк в блоке: $blen)"
-    _comp_util_sep
-    read -rp "Выполнить в основном терминале? [y/s/q]: " ans
-    case "$ans" in
-      y|Y|д|Д|"")
-        _comp_util_alt_off
-        _comp_util_exec "$b"
-        echo ""
-        read -rp "[Enter — следующий блок, q — остаться в консоли]: " ans2
-        [[ "$ans2" == "q" || "$ans2" == "Q" ]] && break
-        ;;
-      q|Q|в|В)
-        break
-        ;;
-      *)
-        ;;
-    esac
-  done
 }
 
 # Быстрое открытие задания (шорткаты 14a / 14s / 14c или карточка)
@@ -3762,10 +3552,9 @@ _comp_util_open_task() {
 
   if [[ "$direct_mode" == "pager" ]]; then
     rendered=$(_comp_util_ren "$choice" "2" "$role_use")
-    _comp_util_pager "ЗАДАНИЕ $choice ($(_comp_util_role_lbl "$role_use"))" "$rendered"
-    read -rp "[r] выполнить | [v] самопроверка | [f] сменить роль | [Enter] назад: " action
+    _comp_util_pager "ЗАДАНИЕ $choice (роль: $(_comp_util_role_lbl "$role_use"))" "$rendered"
+    read -rp "[v] самопроверка | [f] сменить роль | [Enter] назад: " action
     case "$action" in
-      r|R|к|К) _comp_util_run "$choice" "2" "$role_use" ;;
       v|V|м|М) _comp_util_verify "$choice" ;;
       f|F|а|А) _comp_util_role_ask; _comp_util_open_task "$choice" "pager" "$_comp_cfg_role" ;;
     esac
@@ -3779,21 +3568,17 @@ _comp_util_open_task() {
 
   while true; do
     rendered=$(_comp_util_ren "$choice" "$level" "$_comp_cfg_role")
-    _comp_util_win "ЗАДАНИЕ $choice (режим $level | $(_comp_util_role_lbl))" "$rendered"
-    echo "Действие: [a] весь текст | [r] выполнить ($_comp_cfg_tm) | [v] проверить | [f] роль | [Enter] назад"
+    _comp_util_win "ЗАДАНИЕ $choice (режим $level | роль: $(_comp_util_role_lbl))" "$rendered"
+    echo "Действие: [a] весь текст | [v] проверить | [f] роль | [Enter] назад"
     read -rp "Выбор: " action
     case "$action" in
       a|A|ф|Ф)
-        _comp_util_pager "ЗАДАНИЕ $choice (режим $level | $(_comp_util_role_lbl))" "$rendered"
-        ;;
-      r|R|к|К)
-        _comp_util_run "$choice" "$level" "$_comp_cfg_role"
-        break
+        _comp_util_pager "ЗАДАНИЕ $choice (режим $level | роль: $(_comp_util_role_lbl))" "$rendered"
         ;;
       v|V|м|М)
         _comp_util_verify "$choice"
         ;;
-      f|F)
+      f|F|а|А)
         _comp_util_role_ask
         ;;
       *)
@@ -3823,7 +3608,7 @@ _comp_util_main() {
     read -rp "Ввод (1..30 | 14a/14s/14c/v14 | слово | [a]/[t]/[f]/[p]/[x]/[z]/[q]): " input || break
 
     case "$input" in
-      q|Q|exit|выход)
+      q|Q|й|Й|exit|выход)
         _comp_util_alt_off
         _comp_util_strip
         break
@@ -3841,7 +3626,7 @@ _comp_util_main() {
         read -rp "Enter — назад..." _
         continue
         ;;
-      f|F|role|роль)
+      f|F|а|А|role|роль)
         _comp_util_role_ask
         continue
         ;;
@@ -3879,14 +3664,8 @@ _comp_util_main() {
       continue
     fi
 
-    # Прямой запуск выполнения: r1..r30 или к1..к30
-    if [[ "$input" =~ ^[rRкК]([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
-      _comp_util_run "${BASH_REMATCH[1]}" "2" "$_comp_cfg_role"
-      continue
-    fi
-
     # Быстрые шорткаты открытия в less: 14a (весь текст), 14s (только Сервер), 14c (только Клиент)
-    if [[ "$input" =~ ^([1-9]|[12][0-9]|30|0[1-9])([aAfFфФsSыЫcCсС])$ ]]; then
+    if [[ "$input" =~ ^([1-9]|[12][0-9]|30|0[1-9])([aAsScCфФыЫсС])$ ]]; then
       local s_num="${BASH_REMATCH[1]}"
       local s_mod="${BASH_REMATCH[2]}"
       case "$s_mod" in
@@ -3903,7 +3682,7 @@ _comp_util_main() {
       continue
     fi
 
-    # Поиск по ключевому слову (практика + теория с подсветкой)
+    # Поиск по ключевому слову (практика + теория без обрезки строк)
     [[ -z "$input" ]] && continue
     _comp_util_find "$input"
     read -rp "Выбор (1..30 | 14a/14s/14c/v14 | t1..t30 | Enter): " pick
@@ -3912,7 +3691,7 @@ _comp_util_main() {
       _comp_util_pager "ТЕОРИЯ #${BASH_REMATCH[1]}" "$(_comp_util_sh "${BASH_REMATCH[1]}")"
     elif [[ "$pick" =~ ^[vVмМ]([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
       _comp_util_verify "${BASH_REMATCH[1]}"
-    elif [[ "$pick" =~ ^([1-9]|[12][0-9]|30|0[1-9])([aAfFфФsSыЫcCсС])$ ]]; then
+    elif [[ "$pick" =~ ^([1-9]|[12][0-9]|30|0[1-9])([aAsScCфФыЫсС])$ ]]; then
       local p_num="${BASH_REMATCH[1]}"
       local p_mod="${BASH_REMATCH[2]}"
       case "$p_mod" in
