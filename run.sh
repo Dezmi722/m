@@ -2038,7 +2038,7 @@ apt update && apt install -y ansible openssh-client curl
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
 ssh-copy-id sshuser@192.168.1.2
 
-mkdir -p ~/ansible-nginx && cd ~/ansible-nginx
+mkdir -p ~/ansible && cd ~/ansible
 nano ansible.cfg
 # Вписать в файл:
 #   [defaults]
@@ -2057,7 +2057,7 @@ EOF
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [CONTROL control — 192.168.1.1] Шаблон с фамилией, отдельный playbook и сохранение повторного запуска
-cd ~/ansible-nginx
+cd ~/ansible
 nano index.html.j2
 # ВАЖНО: ОБЯЗАТЕЛЬНО укажите свою реальную фамилию (или задайте её через [p]):
 #   <!DOCTYPE html>
@@ -2107,7 +2107,7 @@ nano playbook.yml
 
 # Первый запуск (применение) и ВТОРОЙ запуск с сохранением PLAY RECAP в recap.txt (автопоиск v1.3!):
 ansible-playbook playbook.yml
-ansible-playbook playbook.yml | tee ~/ansible-nginx/recap.txt ~/recap.txt
+ansible-playbook playbook.yml | tee ~/ansible/recap.txt ~/recap.txt
 curl -s http://192.168.1.2
 EOF
         echo "Защита: Два отдельных файла (inventory.ini и playbook.yml), узел node1 (не localhost). При повторном запуске в recap.txt фиксируется ok=4, changed=0, failed=0 (идемпотентность)."
@@ -2485,7 +2485,8 @@ sleep 1
 curl -v --max-time 3 http://192.168.1.1
 curl -v --max-time 3 http://192.168.1.1
 sleep 1
-tcpdump -r /tmp/incident.pcap -nn 'tcp[tcpflags] & (tcp-syn|tcp-rst) != 0'
+cp /tmp/incident.pcap ~/incident.pcap
+tcpdump -r ~/incident.pcap -nn 'tcp[tcpflags] & (tcp-syn|tcp-rst) != 0'
 tshark -r /tmp/incident.pcap -Y "tcp.port == 80" -T fields -e frame.time -e ip.src -e ip.dst -e tcp.flags.str
 
 # [СЕРВЕР srv — 192.168.1.1] 3. Сопоставление пакетов с журналом nginx и штатный запуск веб-службы обратно
@@ -2905,7 +2906,7 @@ EOF
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [CONTROL control — 192.168.1.1] 1. Playbook реального обновления пакетов (upgrade: safe) и проверка HTTP 200
-mkdir -p ~/ansible-upd && cd ~/ansible-upd
+mkdir -p ~/ansible && cd ~/ansible
 nano ansible.cfg
 # Вписать в файл:
 #   [defaults]
@@ -2954,7 +2955,7 @@ nano playbook.yml
 #           url: http://127.0.0.1/
 #           status_code: 200
 
-ansible-playbook playbook.yml | tee ~/ansible-upd/recap.txt ~/recap.txt
+ansible-playbook playbook.yml | tee ~/ansible/recap.txt ~/recap.txt
 curl -s http://192.168.1.2
 
 # [WEB-SERVER srv — 192.168.1.2] 2. Контроль реальной строки upgrade в /var/log/dpkg.log и истории APT
@@ -3324,7 +3325,7 @@ _comp_util_verify() {
   ip_cur=$(ip -o -4 addr show dev "$_comp_cfg_if" 2>/dev/null | awk '{print $4}' | head -n1)
   [[ -z "$ip_cur" ]] && ip_cur="нет IP"
 
-  out+="--- САМОПРОВЕРКА КОМПЛЕКСА #${raw_num} (зеркало proverka_biletov.py v1.3) ---"$'\n'
+  out+="--- САМОПРОВЕРКА КОМПЛЕКСА #${raw_num} (зеркало proverka_biletov.py v1.4) ---"$'\n'
   out+="Машина: ${host_cur} (роль hostname: ${host_short}) | LAN (${_comp_cfg_if}): ${ip_cur}"$'\n'
   out+=""$'\n'
 
@@ -3713,15 +3714,15 @@ _comp_util_verify() {
       if [[ "$host_short" =~ ^(control|srv)$ ]]; then _v_put OK "Hostname роли корректен: $host_cur"; else _v_put FAIL "Задайте hostname control (узел управления) или srv (управляемый), сейчас: $host_cur"; fi
       if command -v ansible-playbook >/dev/null 2>&1; then
         _v_put OK "Роль control: Ansible установлен"
-        if [[ -s "$HOME/ansible-nginx/inventory.ini" && -s "$HOME/ansible-nginx/playbook.yml" ]] && ! grep -Eq '^[[:space:]]*(localhost|127\.0\.0\.1)' "$HOME/ansible-nginx/inventory.ini" 2>/dev/null; then
+        if [[ -s "$HOME/ansible/inventory.ini" && -s "$HOME/ansible/playbook.yml" ]] && ! grep -Eq '^[[:space:]]*(localhost|127\.0\.0\.1)' "$HOME/ansible/inventory.ini" 2>/dev/null; then
           _v_put OK "Стандартные файлы inventory.ini (не localhost) и playbook.yml подготовлены"
         else
-          _v_put FAIL "Проверьте ~/ansible-nginx/inventory.ini (не localhost!) и playbook.yml"
+          _v_put FAIL "Проверьте ~/ansible/inventory.ini (не localhost!) и playbook.yml"
         fi
         if [[ -s "$HOME/recap.txt" ]] && grep -q '^PLAY RECAP' "$HOME/recap.txt" 2>/dev/null && grep -Eq 'changed=0.*failed=0' "$HOME/recap.txt" 2>/dev/null; then
           _v_put OK "Лог повторного запуска ~/recap.txt содержит PLAY RECAP с changed=0, failed=0"
         else
-          _v_put FAIL "Сохраните повторный идемпотентный запуск: ansible-playbook playbook.yml | tee ~/ansible-nginx/recap.txt ~/recap.txt"
+          _v_put FAIL "Сохраните повторный идемпотентный запуск: ansible-playbook playbook.yml | tee ~/ansible/recap.txt ~/recap.txt"
         fi
         v_tmp=$(curl -s http://192.168.1.2 2>/dev/null || true)
         if echo "$v_tmp" | grep -q 'Ansible' && ! echo "$v_tmp" | grep -q 'Студент И.И.'; then
@@ -3939,7 +3940,7 @@ _comp_util_verify() {
       if [[ "$host_short" =~ ^(control|srv)$ ]]; then _v_put OK "Hostname роли корректен: $host_cur"; else _v_put FAIL "Задайте hostname control (Ansible) или srv (Web-server), сейчас: $host_cur"; fi
       if command -v ansible-playbook >/dev/null 2>&1; then
         _v_put OK "Роль control: Ansible установлен"
-        if [[ -s "$HOME/ansible-upd/playbook.yml" && -s "$HOME/ansible-upd/inventory.ini" ]]; then _v_put OK "Материалы ~/ansible-upd/inventory.ini и playbook.yml созданы"; else _v_put FAIL "Нет ~/ansible-upd/inventory.ini или playbook.yml"; fi
+        if [[ -s "$HOME/ansible/playbook.yml" && -s "$HOME/ansible/inventory.ini" ]]; then _v_put OK "Материалы ~/ansible/inventory.ini и playbook.yml созданы"; else _v_put FAIL "Нет ~/ansible/inventory.ini или playbook.yml"; fi
         v_tmp=$(curl -s http://192.168.1.2 2>/dev/null || true)
         if [[ -n "$v_tmp" ]] && ! echo "$v_tmp" | grep -qi 'Welcome to nginx!' && ! echo "$v_tmp" | grep -q 'Студент И.И.'; then
           _v_put OK "Веб-сервер 192.168.1.2 отвечает кастомной страницей с реальной фамилией"
