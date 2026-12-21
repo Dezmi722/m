@@ -298,10 +298,10 @@ _comp_util_role_filter() {
         "ОБА УЗЛА"*|"НА ВСЕХ"*)
           owner="both"
           ;;
-        КЛИЕНТ*|АДМИН-КЛИЕНТ*|REPLICA*|APP-CLIENT*|PROXY*|"NODE 2"*|MANAGED*|"SERVER 2"*|BACKUP-SERVER*|TARGET-NODE2*|WEB-SERVER*|R2*|R3*)
+        КЛИЕНТ*|АДМИН-КЛИЕНТ*|LIMITED*|REPLICA*|APP-CLIENT*|PROXY*|"NODE 2"*|MANAGED*|"SERVER 2"*|BACKUP-SERVER*|TARGET-NODE2*|WEB-SERVER*|RTR2*|RTR3*|R2*|R3*)
           owner="cli"
           ;;
-        СЕРВЕР*|DC*|MASTER*|PRINT-SERVER*|DB-SERVER*|BACKEND*|"NODE 1"*|DOCKER-SERVER*|CONTROL*|"SERVER 1"*|APP-SERVER*|MON-SERVER*|NTP-SERVER*|R1*)
+        СЕРВЕР*|DC*|MASTER*|PRINT-SERVER*|DB-SERVER*|BACKEND*|"NODE 1"*|DOCKER-SERVER*|CONTROL*|"SERVER 1"*|APP-SERVER*|MON-SERVER*|NTP-SERVER*|RTR1*|R1*)
           owner="srv"
           ;;
       esac
@@ -361,8 +361,9 @@ _comp_util_hints() {
      • 14s    — №14 только Сервер  • 14c  — №14 только Клиент
      • v14    — самопроверка №14   • t1..30 — вопрос теории
      • слово  — поиск по всем практикам и теории
-  4. [f] — фильтр роли (Все / Сервер / Клиент) | [v] — чек-лист [OK]/[FAIL]
-  5. [x] или Ctrl+C — скрыть меню | [z] — ФИНАЛ (полная выгрузка).
+  4. [p] — задать свою ФАМИЛИЮ и группу 9САД-2.24 (подставится в билеты!)
+  5. [f] — фильтр роли (Все / Сервер / Клиент) | [v] — чек-лист [OK]/[FAIL]
+  6. [x] или Ctrl+C — скрыть меню | [z] — ФИНАЛ (полная выгрузка).
 HNT
   _comp_util_sep
 }
@@ -442,15 +443,15 @@ _comp_util_st() {
   case "$num" in
     1|01)
       echo "--- ЗАДАНИЕ 01: Статический IP, hostname и OpenSSH по ключам ---"
-      echo "Машины: 2 шт. (Debian 13) — srv1 (192.168.1.1/24) + cli1 (192.168.1.2/24)"
-      echo "Схема: srv1(ens3) <-> cli1(ens3) напрямую (или через Linux-свитч); для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — srv (192.168.1.1/24) + client (192.168.1.2/24)"
+      echo "Схема: srv(ens3) <-> client(ens3) напрямую (или через Linux-свитч); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР] 1. Hostname и статический IP (/etc/network/interfaces)
-hostnamectl set-hostname srv1
+# [СЕРВЕР srv — 192.168.1.1] 1. Hostname и постоянный статический IP (/etc/network/interfaces)
+hostnamectl set-hostname srv
 nano /etc/hosts
-# Добавить строку: 127.0.1.1 srv1
+# Добавить строку: 127.0.1.1 srv
 nano /etc/network/interfaces
 # Вписать для ens3:
 #   auto ens3
@@ -459,8 +460,8 @@ nano /etc/network/interfaces
 systemctl restart networking
 ip -br a && hostnamectl
 
-# [КЛИЕНТ] 2. Настройка сети и проверка доступности сервера
-hostnamectl set-hostname cli1
+# [КЛИЕНТ client — 192.168.1.2] 2. Настройка сети, hostname и проверка доступности сервера
+hostnamectl set-hostname client
 nano /etc/network/interfaces
 # Вписать для ens3:
 #   auto ens3
@@ -468,25 +469,27 @@ nano /etc/network/interfaces
 #   address 192.168.1.2/24
 systemctl restart networking
 nano /etc/hosts
-# Добавить строку: 192.168.1.1 srv1
-ping -c 4 192.168.1.1 && ping -c 4 srv1
+# Добавить строки:
+#   127.0.1.1 client
+#   192.168.1.1 srv
+ping -c 4 192.168.1.1 && ping -c 4 srv
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР] 1. OpenSSH и пользователь student
+# [СЕРВЕР srv — 192.168.1.1] 1. OpenSSH и пользователь student
 apt update && apt install -y openssh-server
 useradd -m -s /bin/bash student
 passwd student   # ввести пароль: Pass123!
 systemctl enable --now ssh
 
-# [КЛИЕНТ] 2. Генерация ключа Ed25519 и копирование на сервер
+# [КЛИЕНТ client — 192.168.1.2] 2. Генерация ключа Ed25519 и копирование на сервер
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
 ssh-copy-id student@192.168.1.1
 ssh student@192.168.1.1 "hostname && whoami"
 
-# [СЕРВЕР] 3. Запрет парольного входа и прямого входа root по паролю
+# [СЕРВЕР srv — 192.168.1.1] 3. Запрет парольного входа и прямого входа root по паролю
 nano /etc/ssh/sshd_config.d/00-hardening.conf
 # Вписать в файл:
 #   PermitRootLogin prohibit-password
@@ -494,27 +497,29 @@ nano /etc/ssh/sshd_config.d/00-hardening.conf
 #   PubkeyAuthentication yes
 #   KbdInteractiveAuthentication no
 sshd -t && systemctl reload ssh
+sshd -T | grep -E '^(pubkeyauthentication|permitrootlogin|passwordauthentication|kbdinteractiveauthentication) '
 
-# [КЛИЕНТ] 4. Тест успешного и запрещённого входа
+# [КЛИЕНТ client — 192.168.1.2] 4. Тест успешного входа по ключу и отказа по паролю
 ssh student@192.168.1.1 "id"
 ssh -o PubkeyAuthentication=no root@192.168.1.1
 ssh -o PubkeyAuthentication=no student@192.168.1.1
 
-# [СЕРВЕР] 5. Журнал аутентификации
+# [СЕРВЕР srv — 192.168.1.1] 5. Журнал аутентификации (Accepted publickey + Failed/Connection closed)
 journalctl -u ssh -n 40 --no-pager
 EOF
-        echo "Защита: В OpenSSH действует правило first-match, поэтому drop-in называется 00-hardening.conf; перед reload обязательна проверка sshd -t."
+        echo "Защита: В OpenSSH действует правило first-match, поэтому drop-in называется 00-hardening.conf; перед reload обязательна проверка sshd -t и сверка эффективных параметров через sshd -T."
       fi
       ;;
 
     2|02)
       echo "--- ЗАДАНИЕ 02: DNS-сервер BIND9 (прямая зона lab.test, PTR, CNAME) ---"
-      echo "Машины: 2 шт. (Debian 13) — DNS-server (192.168.1.1/24) + Client (192.168.1.2/24)"
-      echo "Схема: DNS-server(ens3) <-> Client(ens3) в одной сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — srv (192.168.1.1/24) + client (192.168.1.2/24)"
+      echo "Схема: srv(ens3) <-> client(ens3) в одной сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Установка BIND9 и создание прямой зоны lab.test
+# [СЕРВЕР srv — 192.168.1.1] 1. Hostname, установка BIND9 и создание прямой зоны lab.test
+hostnamectl set-hostname srv
 apt update && apt install -y bind9 bind9-utils dnsutils
 
 nano /etc/bind/named.conf.options
@@ -552,18 +557,21 @@ named-checkconf
 named-checkzone lab.test /etc/bind/db.lab.test
 systemctl enable --now named && systemctl reload named
 
-# [КЛИЕНТ 192.168.1.2] 2. Использование созданного DNS и проверка разрешения имён
+# [КЛИЕНТ client — 192.168.1.2] 2. Системный резолвер и проверка авторитетного разрешения имён
+hostnamectl set-hostname client
 apt update && apt install -y dnsutils
 nano /etc/resolv.conf
 # Вписать: nameserver 192.168.1.1
+dig @192.168.1.1 lab.test SOA +norecurse
 dig @192.168.1.1 web.lab.test A +short
 dig @192.168.1.1 files.lab.test A +short
+getent hosts web.lab.test
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Псевдоним CNAME и обратная зона PTR
+# [СЕРВЕР srv — 192.168.1.1] 1. Псевдоним CNAME и обратная зона PTR
 nano /etc/bind/db.lab.test
 # Увеличить Serial до 2026112502 и добавить в конец файла:
 #   www     IN      CNAME   web.lab.test.
@@ -594,9 +602,10 @@ named-checkzone lab.test /etc/bind/db.lab.test
 named-checkzone 1.168.192.in-addr.arpa /etc/bind/db.192.168.1
 systemctl reload named
 
-# [КЛИЕНТ 192.168.1.2] 2. Проверка CNAME и обратного разрешения PTR
-dig @192.168.1.1 www.lab.test
-dig @192.168.1.1 -x 192.168.1.11 +short
+# [КЛИЕНТ client — 192.168.1.2] 2. Проверка CNAME и авторитетных PTR обоих серверов
+dig @192.168.1.1 www.lab.test CNAME +norecurse
+dig @192.168.1.1 -x 192.168.1.11 +norecurse +short
+dig @192.168.1.1 -x 192.168.1.12 +norecurse +short
 nslookup 192.168.1.12 192.168.1.1
 EOF
         echo "Защита: Точка в конце FQDN (web.lab.test.) обязательна, иначе BIND добавит суффикс зоны (web.lab.test.lab.test -> NXDOMAIN). Синтаксическая ошибка в зоне ловится named-checkzone и вызывает SERVFAIL."
@@ -605,13 +614,13 @@ EOF
 
     3|03)
       echo "--- ЗАДАНИЕ 03: DHCP-сервер (dnsmasq) и резервирование IP по MAC ---"
-      echo "Машины: 2 шт. (Debian 13) — dhcp-srv (192.168.1.1/24) + Client (DHCP)"
-      echo "Схема: dhcp-srv(ens3) <-> Client(ens3) напрямую (без чужих DHCP!); для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — srv (192.168.1.1/24) + client (DHCP)"
+      echo "Схема: srv(ens3) <-> client(ens3) напрямую (без чужих DHCP!); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР] 1. Статический IP на ens3 (/etc/network/interfaces)
-hostnamectl set-hostname dhcp-srv
+# [СЕРВЕР srv — 192.168.1.1] 1. Hostname и статический IP на ens3 (/etc/network/interfaces)
+hostnamectl set-hostname srv
 nano /etc/network/interfaces
 # Вписать для ens3:
 #   auto ens3
@@ -620,7 +629,7 @@ nano /etc/network/interfaces
 systemctl restart networking
 ip -br a
 
-# [СЕРВЕР] 2. Установка и настройка dnsmasq
+# [СЕРВЕР srv — 192.168.1.1] 2. Установка и настройка dnsmasq
 apt update && apt install -y dnsmasq
 cp /etc/dnsmasq.conf /etc/dnsmasq.conf.bak
 nano /etc/dnsmasq.conf
@@ -636,9 +645,10 @@ nano /etc/dnsmasq.conf
 dnsmasq --test
 systemctl enable --now dnsmasq
 systemctl restart dnsmasq
-systemctl status dnsmasq --no-pager
+ss -ulnp | grep ':67 '
 
-# [КЛИЕНТ] 3. Получение адреса по DHCP (/etc/network/interfaces)
+# [КЛИЕНТ client] 3. Hostname и получение динамического адреса по DHCP (/etc/network/interfaces)
+hostnamectl set-hostname client
 nano /etc/network/interfaces
 # Вписать для ens3:
 #   auto ens3
@@ -646,7 +656,7 @@ nano /etc/network/interfaces
 systemctl restart networking
 ip -br a && ip route && cat /etc/resolv.conf
 
-# [СЕРВЕР] 4. Сохранение сведений об аренде
+# [СЕРВЕР srv — 192.168.1.1] 4. Сохранение сведений о первичной аренде из пула
 cat /var/lib/misc/dnsmasq.leases
 cp /var/lib/misc/dnsmasq.leases ~/dhcp_lease_base.txt
 EOF
@@ -654,37 +664,39 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [КЛИЕНТ] 1. Узнать MAC-адрес интерфейса
+# [КЛИЕНТ client] 1. Узнать точный MAC-адрес интерфейса ens3
 ip link show ens3 | grep ether
 
-# [СЕРВЕР] 2. Резервирование IP .50 вне пула .100-.150 (подставить MAC клиента!)
+# [СЕРВЕР srv — 192.168.1.1] 2. Резервирование IP .50 вне пула .100-.150 (срок 12h, НЕ infinite!)
 nano /etc/dnsmasq.conf
-# Добавить в конец (подставить реальный MAC клиента!):
-#   dhcp-host=50:00:00:02:00:00,client1,192.168.1.50,infinite
+# Добавить в конец (ОБЯЗАТЕЛЬНО подставить реальный MAC клиента, срок 12h сохраняет флаг dynamic!):
+#   dhcp-host=50:00:00:02:00:00,client,192.168.1.50,12h
 dnsmasq --test
 systemctl stop dnsmasq
 truncate -s 0 /var/lib/misc/dnsmasq.leases
 systemctl start dnsmasq
 
-# [КЛИЕНТ] 3. Обновление аренды
+# [КЛИЕНТ client] 3. Обновление аренды и проверка признака dynamic
 systemctl restart networking
 ip -br a
+ip -j addr show dev ens3 | grep -o '"dynamic":true'
 
-# [СЕРВЕР] 4. Проверка таблицы аренд и журнала (цепочка DORA)
+# [СЕРВЕР srv — 192.168.1.1] 4. Проверка таблицы аренд и журнала (цепочка DORA)
 cat /var/lib/misc/dnsmasq.leases
 journalctl -u dnsmasq -n 40 --no-pager
 EOF
-        echo "Защита: dhcp-host привязывает MAC к постоянному IP (.50) вне динамического пула (.100-.150). В журнале видна цепочка DORA (Discover, Offer, Request, Ack)."
+        echo "Защита: dhcp-host привязывает MAC к постоянному IP (.50) вне динамического пула (.100-.150); конечное время аренды 12h сохраняет признак dynamic в ядре клиента. В журнале видна цепочка DORA."
       fi
       ;;
 
     4|04)
       echo "--- ЗАДАНИЕ 04: Пользователи отделов, общая папка, ограниченный sudo и служебная учётка ---"
-      echo "Машины: 1 шт. (Debian 13) — Server"
-      echo "Схема: Server(ens3) -> NAT/Cloud (для apt install)"
+      echo "Машины: 1 шт. (Debian 13) — srv"
+      echo "Схема: srv(ens3) -> NAT/Cloud (для apt install)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+hostnamectl set-hostname srv
 apt update && apt install -y sudo nginx
 groupadd it_dept
 groupadd sales_dept
@@ -717,7 +729,7 @@ getent passwd svc_backup
 su user_it1 -c "sudo -l"
 su user_it1 -c "sudo /usr/bin/systemctl restart nginx"
 su user_it1 -c "sudo /usr/bin/systemctl status nginx --no-pager"
-su user_it1 -c "sudo /usr/bin/cat /etc/shadow"   # запрещённое действие
+su user_it1 -c "sudo /usr/bin/cat /etc/shadow"   # запрещённое действие -> запись отказа в журнал
 su svc_backup -c "whoami"   # отказ интерактивного входа: This account is currently not available
 journalctl _COMM=sudo -n 25 --no-pager
 EOF
@@ -727,11 +739,12 @@ EOF
 
     5|05)
       echo "--- ЗАДАНИЕ 05: Проектная папка, базовые права и POSIX ACL ---"
-      echo "Машины: 1 шт. (Debian 13) — Server"
-      echo "Схема: Server(ens3) -> NAT/Cloud (для apt install acl)"
+      echo "Машины: 1 шт. (Debian 13) — srv"
+      echo "Схема: srv(ens3) -> NAT/Cloud (для apt install acl)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+hostnamectl set-hostname srv
 apt update && apt install -y acl
 groupadd proj_editors
 groupadd proj_viewers
@@ -769,8 +782,8 @@ setfacl -d -m o::--- /srv/project
 
 su editor1 -c "mkdir /srv/project/sub1 && nano /srv/project/sub1/file1.txt"
 # Вписать: new data
-getfacl /srv/project
-getfacl /srv/project/sub1/file1.txt
+getfacl -c -p /srv/project
+getfacl -c -p /srv/project/sub1/file1.txt
 
 # Демонстрация влияния маски ACL (передаём владельца root, т.к. на самого владельца маска не влияет):
 chown root:proj_editors /srv/project/sub1/file1.txt
@@ -789,17 +802,17 @@ EOF
 
     6|06)
       echo "--- ЗАДАНИЕ 06: Контроллер домена Samba AD (edu.test), группа, шара и клиент ---"
-      echo "Машины: 2 шт. (Debian 13) — DC dc1.edu.test (192.168.1.1/24) + Client cli1 (192.168.1.2/24)"
+      echo "Машины: 2 шт. (Debian 13) — DC srv.edu.test (192.168.1.1/24) + Client client.edu.test (192.168.1.2/24)"
       echo "Схема: DC(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [DC 192.168.1.1] 1. Установка пакетов и провижининг домена EDU.TEST
-hostnamectl set-hostname dc1.edu.test
+# [DC srv.edu.test — 192.168.1.1] 1. Hostname (короткое имя srv!) и провижининг домена EDU.TEST
+hostnamectl set-hostname srv.edu.test
 nano /etc/hosts
 # Вписать в файл:
 #   127.0.0.1 localhost
-#   192.168.1.1 dc1.edu.test dc1
+#   192.168.1.1 srv.edu.test srv
 
 DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba samba-ad-dc samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
 systemctl stop smbd nmbd winbind
@@ -816,8 +829,8 @@ nano /etc/resolv.conf
 #   nameserver 192.168.1.1
 
 samba-tool user create student1 'StudPass123!'
-host -t SRV _ldap._tcp.edu.test 192.168.1.1
-host -t SRV _kerberos._udp.edu.test 192.168.1.1
+host -t SRV _ldap._tcp.dc._msdcs.edu.test 192.168.1.1
+host -t SRV _kerberos._tcp.edu.test 192.168.1.1
 kinit administrator@EDU.TEST   # ввести пароль: AdminPass123!
 klist
 EOF
@@ -825,7 +838,7 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [DC 192.168.1.1] 1. Доменная группа и общая папка с правами ФС для группы
+# [DC srv.edu.test — 192.168.1.1] 1. Доменная группа и общая папка с правами ФС для группы
 samba-tool group add edu_share_grp
 samba-tool group addmembers edu_share_grp student1
 samba-tool user create guest2 'GuestPass123!'
@@ -843,9 +856,9 @@ nano /etc/samba/smb.conf
 #       valid users = @"EDU\edu_share_grp"
 systemctl restart samba-ad-dc
 
-# [КЛИЕНТ 192.168.1.2] 2. Установка пакетов (до смены DNS!), синхронизация времени и ввод в домен
-hostnamectl set-hostname cli1.edu.test
-DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
+# [КЛИЕНТ client.edu.test — 192.168.1.2] 2. Пакеты (до смены DNS!), время и ввод в домен
+hostnamectl set-hostname client.edu.test
+DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony dnsutils
 nano /etc/resolv.conf
 # Вписать:
 #   search edu.test
@@ -854,28 +867,39 @@ nano /etc/chrony/chrony.conf
 # Добавить строку: server 192.168.1.1 iburst
 systemctl restart chrony
 
+dig @192.168.1.1 SRV _ldap._tcp.dc._msdcs.edu.test +short
+dig @192.168.1.1 SRV _kerberos._tcp.edu.test +short
 realm discover edu.test
 realm join --user=Administrator edu.test   # ввести пароль: AdminPass123!
+sed -i 's/use_fully_qualified_names = True/use_fully_qualified_names = False/' /etc/sssd/sssd.conf
+sss_cache -E && systemctl restart sssd
 pam-auth-update --enable mkhomedir
 
-# [КЛИЕНТ 192.168.1.2] 3. Проверка входа доменного пользователя и доступа к шаре
-id student1@edu.test
-su - student1@edu.test -c "whoami && pwd"
-smbclient //dc1.edu.test/edu_share -U 'EDU\student1%StudPass123!' -c "ls"
-smbclient //dc1.edu.test/edu_share -U 'EDU\guest2%GuestPass123!' -c "ls"   # отказ NT_STATUS_ACCESS_DENIED
+# [КЛИЕНТ client.edu.test — 192.168.1.2] 3. Проверка NSS (getent -s sss), входа и доступа к шаре
+getent -s sss passwd student1 && getent group edu_share_grp
+id student1
+su - student1 -c "whoami && pwd"
+smbclient //srv.edu.test/edu_share -U 'EDU\student1%StudPass123!' -c "ls"
+smbclient //srv.edu.test/edu_share -U 'EDU\guest2%GuestPass123!' -c "ls"   # отказ NT_STATUS_ACCESS_DENIED
 EOF
-        echo "Защита: Samba AD опирается на DNS (SRV-записи _ldap/_kerberos, флаг --host-ip фиксирует IP DC), Kerberos (разница часов < 5 мин) и согласование прав SMB (valid users) с группой ФС (wbinfo/chgrp)."
+        echo "Защита: Samba AD опирается на DNS (SRV _ldap._tcp.dc._msdcs.edu.test:389 и _kerberos._tcp.edu.test:88), Kerberos (разница часов < 5 мин), SSSD (getent -s sss) и согласование valid users с группой ФС (wbinfo/chgrp)."
       fi
       ;;
 
     7|07)
       echo "--- ЗАДАНИЕ 07: OpenLDAP (dc=college,dc=test) и репликация syncrepl ---"
-      echo "Машины: 2 шт. (Debian 13) — Master (192.168.1.1/24) + Replica (192.168.1.2/24)"
-      echo "Схема: Master(ens3) <-> Replica(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — Master srv1 (192.168.1.1/24) + Replica srv2 (192.168.1.2/24)"
+      echo "Схема: srv1(ens3) <-> srv2(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [MASTER 192.168.1.1] 1. Развёртывание основного сервера OpenLDAP и структуры каталога
+# [MASTER srv1 — 192.168.1.1] 1. Hostname, OpenLDAP и структура каталога (ou=students, ou=staff, >=2 юзера, группа)
+hostnamectl set-hostname srv1
+nano /etc/hosts
+# Добавить строки:
+#   192.168.1.1 srv1
+#   192.168.1.2 srv2
+
 apt update && DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
 # Интерактивно настроить домен college.test и пароль AdminPass123!:
 dpkg-reconfigure slapd
@@ -919,15 +943,20 @@ nano /tmp/base.ldif
 ldapadd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -f /tmp/base.ldif
 ldappasswd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -s 'Stud123!' "uid=student1,ou=students,dc=college,dc=test"
 
-# [REPLICA 192.168.1.2] 2. Проверка удалённого поиска записей со второго узла
+# [REPLICA srv2 — 192.168.1.2] 2. Hostname и проверка анонимного удалённого поиска со второго узла
+hostnamectl set-hostname srv2
+nano /etc/hosts
+# Добавить строки:
+#   192.168.1.1 srv1
+#   192.168.1.2 srv2
 apt update && DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
-ldapsearch -x -H ldap://192.168.1.1 -b "dc=college,dc=test" "(objectClass=*)" dn cn
+ldapsearch -x -LLL -H ldap://192.168.1.1 -b "dc=college,dc=test" "(objectClass=*)" dn objectClass ou
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [MASTER 192.168.1.1] 1. Включение модуля и оверлея syncprov (Provider)
+# [MASTER srv1 — 192.168.1.1] 1. Включение модуля и оверлея syncprov (Provider)
 nano /tmp/provider.ldif
 # Вписать в файл:
 #   dn: cn=module{0},cn=config
@@ -944,7 +973,7 @@ nano /tmp/provider.ldif
 #   olcSpSessionlog: 100
 ldapmodify -Y EXTERNAL -H ldapi:/// -f /tmp/provider.ldif
 
-# [REPLICA 192.168.1.2] 2. Настройка домена college.test, syncrepl read-only и логов sync
+# [REPLICA srv2 — 192.168.1.2] 2. Настройка домена college.test, syncrepl read-only и логов sync
 dpkg-reconfigure slapd
 nano /tmp/consumer.ldif
 # Вписать в файл:
@@ -962,7 +991,7 @@ nano /tmp/consumer.ldif
 #   olcUpdateRef: ldap://192.168.1.1
 ldapmodify -Y EXTERNAL -H ldapi:/// -f /tmp/consumer.ldif
 
-# [MASTER 192.168.1.1] 3. Изменение существующей записи и добавление нового пользователя
+# [MASTER srv1 — 192.168.1.1] 3. Изменение существующей записи и добавление нового пользователя
 nano /tmp/mod.ldif
 # Вписать в файл:
 #   dn: uid=student1,ou=students,dc=college,dc=test
@@ -980,24 +1009,27 @@ nano /tmp/delta.ldif
 #   uid: student2
 ldapadd -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' -f /tmp/delta.ldif
 
-# [REPLICA 192.168.1.2] 4. Проверка репликации обоих изменений, запрета записи и журналов
-ldapsearch -x -H ldap://127.0.0.1 -b "dc=college,dc=test" "(uid=student1)" dn cn
-ldapsearch -x -H ldap://127.0.0.1 -b "dc=college,dc=test" "(uid=student2)" dn cn
+# [REPLICA srv2 — 192.168.1.2] 4. Сверка совпадения entryUUID и entryCSN на srv1 и srv2, read-only и логи
+# Контрольный DN для проверки (ldap_dn): uid=student2,ou=students,dc=college,dc=test
+ldapsearch -x -LLL -H ldap://192.168.1.1 -b "uid=student2,ou=students,dc=college,dc=test" -s base dn entryUUID entryCSN
+ldapsearch -x -LLL -H ldap://192.168.1.2 -b "uid=student2,ou=students,dc=college,dc=test" -s base dn entryUUID entryCSN
+ldapsearch -x -LLL -H ldap://127.0.0.1 -b "dc=college,dc=test" "(uid=student1)" dn cn entryCSN
 ldapdelete -x -D "cn=admin,dc=college,dc=test" -w 'AdminPass123!' "uid=student2,ou=students,dc=college,dc=test"
 journalctl -u slapd -n 30 --no-pager | grep -iE "sync|rid"
 EOF
-        echo "Защита: refreshAndPersist держит постоянную сессию consumer с provider, olcUpdateRef запрещает прямую запись на реплику (referral), а olcLogLevel: stats sync включает детальный журнал синхронизации."
+        echo "Защита: refreshAndPersist синхронизирует записи с сохранением одинаковых служебных атрибутов entryUUID и entryCSN на srv1 и srv2, olcUpdateRef запрещает прямую запись на реплику (referral), а olcLogLevel: stats sync пишет журнал."
       fi
       ;;
 
     8|08)
       echo "--- ЗАДАНИЕ 08: FreeRADIUS (аутентификация, Reject и два клиента) ---"
-      echo "Машины: 3 шт. (Debian 13) — RADIUS-srv (192.168.1.1) + Client1 (192.168.1.2) + Client2 (192.168.1.3)"
+      echo "Машины: 3 шт. (Debian 13) — srv (192.168.1.1) + client (192.168.1.2) + client2 (192.168.1.3)"
       echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Установка FreeRADIUS и добавление клиентов NAS
+# [СЕРВЕР srv — 192.168.1.1] 1. Hostname, установка FreeRADIUS и добавление клиентов NAS
+hostnamectl set-hostname srv
 apt update && apt install -y freeradius freeradius-utils
 
 nano /etc/freeradius/3.0/clients.conf
@@ -1015,17 +1047,18 @@ nano /etc/freeradius/3.0/clients.conf
 #       require_message_authenticator = yes
 #   }
 
-# [СЕРВЕР 192.168.1.1] 2. Добавить тестовую учётную запись в верх файла authorize
+# [СЕРВЕР srv — 192.168.1.1] 2. Добавить тестовую учётную запись в верх файла authorize
 nano /etc/freeradius/3.0/mods-config/files/authorize
 # Вписать в самый верх файла:
 #   student1 Cleartext-Password := "RadPass123"
 #       Reply-Message := "Welcome!"
 
 freeradius -CX
-systemctl enable --now freeradius
-systemctl restart freeradius
+systemctl enable --now freeradius.service
+systemctl restart freeradius.service
 
-# [КЛИЕНТ 1 — 192.168.1.2] 3. Проверка успешной аутентификации
+# [КЛИЕНТ 1 client — 192.168.1.2] 3. Hostname и проверка успешной аутентификации (Access-Accept)
+hostnamectl set-hostname client
 apt update && apt install -y freeradius-utils
 radtest student1 RadPass123 192.168.1.1 0 SecretClient1
 EOF
@@ -1033,7 +1066,7 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Отдельные условия по IP клиентов RADIUS + запрет неизвестных учёток
+# [СЕРВЕР srv — 192.168.1.1] 1. Отдельные условия по IP клиентов RADIUS + запрет неизвестных учёток
 nano /etc/freeradius/3.0/mods-config/files/authorize
 # Заменить верхние строки на:
 #   student1 Cleartext-Password := "RadPass123", Packet-Src-IP-Address == 192.168.1.2
@@ -1045,39 +1078,43 @@ nano /etc/freeradius/3.0/mods-config/files/authorize
 #   DEFAULT Auth-Type := Reject
 #       Reply-Message := "Unknown user or forbidden NAS client"
 
-# [СЕРВЕР 192.168.1.1] 2. Включение журнала аутентификации в radiusd.conf
+# [СЕРВЕР srv — 192.168.1.1] 2. Перевод логов auth в systemd journal (journalctl -u freeradius.service!)
 nano /etc/freeradius/3.0/radiusd.conf
-# Найти секцию log { ... } и поменять: auth = yes
+# Найти секцию log { ... } и ОБЯЗАТЕЛЬНО поменять оба параметра:
+#   destination = syslog
+#   auth = yes
 freeradius -CX
-systemctl restart freeradius
+systemctl restart freeradius.service
 
-# [КЛИЕНТ 1 — 192.168.1.2] 3. Тест: разрешённый, неизвестный и чужой клиент
+# [КЛИЕНТ 1 client — 192.168.1.2] 3. Тест: разрешённый (Accept), неизвестный (Reject) и чужой клиент (Reject)
 radtest student1 RadPass123 192.168.1.1 0 SecretClient1
 radtest unknown_user wrongpass 192.168.1.1 0 SecretClient1
 radtest operator2 OpPass456 192.168.1.1 0 SecretClient1
 
-# [КЛИЕНТ 2 — 192.168.1.3] 4. Тест второго клиента RADIUS
+# [КЛИЕНТ 2 client2 — 192.168.1.3] 4. Тест второго клиента RADIUS
+hostnamectl set-hostname client2
 apt update && apt install -y freeradius-utils
 radtest operator2 OpPass456 192.168.1.1 0 SecretClient2
 
-# [СЕРВЕР 192.168.1.1] 5. Сопоставление ответов с журналом
-tail -n 30 /var/log/freeradius/radius.log
+# [СЕРВЕР srv — 192.168.1.1] 5. Сопоставление ответов с журналом systemd (маркер: Login OK / student1)
+journalctl -u freeradius.service -n 40 --no-pager
 EOF
-        echo "Защита: В FreeRADIUS 3.2 атрибут Packet-Src-IP-Address жёстко привязывает учётку к реальному IP клиента NAS, DEFAULT Auth-Type := Reject блокирует неизвестных пользователей, а require_message_authenticator защищает от BlastRADIUS."
+        echo "Защита: destination = syslog и auth = yes направляют записи Login OK / Login incorrect прямо в journalctl -u freeradius.service. Packet-Src-IP-Address разделяет клиентов NAS, а DEFAULT Auth-Type := Reject блокирует неизвестных."
       fi
       ;;
 
     9|09)
       echo "--- ЗАДАНИЕ 09: Политика NAP (nftables) и IPsec-туннель strongSwan ---"
-      echo "Машины: 3 шт. (Debian 13) — Server (.1) + Admin-cli (.2) + Restricted-cli (.3)"
+      echo "Машины: 3 шт. (Debian 13) — srv (.1) + admin (.2) + limited (.3)"
       echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Службы и моделирование политики NAP в nftables
+# [СЕРВЕР srv — 192.168.1.1] 1. Hostname, службы и моделирование политики NAP в nftables
+hostnamectl set-hostname srv
 apt update && apt install -y nginx openssh-server nftables strongswan strongswan-swanctl tcpdump
 nano /var/www/html/index.html
-# Вписать: NAP + IPsec Server
+# Вписать: <h1>NAP + IPsec Server</h1>
 systemctl enable --now nginx ssh nftables
 
 nano /etc/nftables.conf
@@ -1100,12 +1137,14 @@ nano /etc/nftables.conf
 nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
 nft list ruleset
 
-# [АДМИН-КЛИЕНТ 192.168.1.2] 2. Проверка разрешённых HTTP и SSH
+# [АДМИН-КЛИЕНТ admin — 192.168.1.2] 2. Hostname и проверка разрешённых HTTP и SSH
+hostnamectl set-hostname admin
 apt update && apt install -y curl openssh-client strongswan strongswan-swanctl
 curl -s http://192.168.1.1
 ssh -o ConnectTimeout=3 root@192.168.1.1
 
-# [КЛИЕНТ ОГРАНИЧЕННЫЙ 192.168.1.3] 3. Проверка: HTTP доступен, SSH блокируется и пишется в лог
+# [КЛИЕНТ ОГРАНИЧЕННЫЙ limited — 192.168.1.3] 3. Hostname: HTTP доступен, SSH блокируется и логируется
+hostnamectl set-hostname limited
 apt update && apt install -y curl openssh-client
 curl -s http://192.168.1.1
 ssh -o ConnectTimeout=3 root@192.168.1.1
@@ -1114,7 +1153,7 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Конфигурация IPsec strongSwan (без точек с запятой внутри блоков!)
+# [СЕРВЕР srv — 192.168.1.1] 1. Конфигурация IPsec strongSwan в режиме TUNNEL (без точек с запятой!)
 nano /etc/swanctl/conf.d/ssh-ipsec.conf
 # Вписать в файл:
 #   connections {
@@ -1130,8 +1169,8 @@ nano /etc/swanctl/conf.d/ssh-ipsec.conf
 #         id = admin.lab
 #       }
 #       children {
-#         ssh-only {
-#           mode = transport
+#         ssh-tunnel {
+#           mode = tunnel
 #           local_ts = 192.168.1.1/32[tcp/22]
 #           remote_ts = 192.168.1.2/32[tcp]
 #           esp_proposals = aes256-sha256-modp2048
@@ -1149,7 +1188,7 @@ nano /etc/swanctl/conf.d/ssh-ipsec.conf
 systemctl enable --now strongswan
 swanctl --load-all
 
-# [СЕРВЕР 192.168.1.1] 2. Разрешить IKE/ESP и SSH строго внутри IPsec в nftables (до подъёма SA!)
+# [СЕРВЕР srv — 192.168.1.1] 2. Разрешить IKE/ESP и SSH строго внутри IPsec в nftables (до подъёма SA!)
 nano /etc/nftables.conf
 # Вписать в файл:
 #   #!/usr/sbin/nft -f
@@ -1171,7 +1210,7 @@ nano /etc/nftables.conf
 #   }
 nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
 
-# [АДМИН-КЛИЕНТ 192.168.1.2] 3. Зеркальный конфиг strongSwan, подъём SA и проверка SSH через туннель
+# [АДМИН-КЛИЕНТ admin — 192.168.1.2] 3. Зеркальный конфиг strongSwan (mode = tunnel) и подъём SA
 nano /etc/swanctl/conf.d/ssh-ipsec.conf
 # Вписать в файл:
 #   connections {
@@ -1187,8 +1226,8 @@ nano /etc/swanctl/conf.d/ssh-ipsec.conf
 #         id = srv.lab
 #       }
 #       children {
-#         ssh-only {
-#           mode = transport
+#         ssh-tunnel {
+#           mode = tunnel
 #           local_ts = 192.168.1.2/32[tcp]
 #           remote_ts = 192.168.1.1/32[tcp/22]
 #           esp_proposals = aes256-sha256-modp2048
@@ -1205,32 +1244,34 @@ nano /etc/swanctl/conf.d/ssh-ipsec.conf
 #   }
 systemctl enable --now strongswan
 swanctl --load-all
-swanctl --initiate --child ssh-only
+# Демонстрация отказа SSH вне туннеля, затем подъём туннеля (ESTABLISHED / INSTALLED / TUNNEL):
+ssh -o ConnectTimeout=3 root@192.168.1.1
+swanctl --initiate --child ssh-tunnel
 curl -s http://192.168.1.1
 ssh -o ConnectTimeout=3 root@192.168.1.1
 
-# [КЛИЕНТ ОГРАНИЧЕННЫЙ 192.168.1.3] 4. Проверка: HTTP работает, нешифрованный SSH блокируется
+# [КЛИЕНТ ОГРАНИЧЕННЫЙ limited — 192.168.1.3] 4. Проверка: HTTP работает, нешифрованный SSH блокируется
 curl -s http://192.168.1.1
 ssh -o ConnectTimeout=3 root@192.168.1.1
 
-# [СЕРВЕР 192.168.1.1] 5. Изучение SA, захвата ESP и журнала NAP-DROP
+# [СЕРВЕР srv — 192.168.1.1] 5. Проверка SA (ESTABLISHED + INSTALLED + TUNNEL), захвата ESP и логов
 swanctl --list-sas
 ip xfrm state && ip xfrm policy
 tcpdump -i ens3 -n esp or port 500 -c 6
 journalctl -k | grep "NAP-DROP" | tail -n 15
 EOF
-        echo "Защита: Условие meta ipsec exists в nftables пропускает пакеты TCP/22 только после успешной декапсуляции ESP ядром (XFRM); нешифрованный SSH отбрасывается и журналируется."
+        echo "Защита: В swanctl задан mode = tunnel (в статусе ESTABLISHED, INSTALLED, TUNNEL). Правило meta ipsec exists пропускает TCP/22 только после декапсуляции ESP ядром; нешифрованный SSH отбрасывается с записью NAP-DROP."
       fi
       ;;
 
     10)
       echo "--- ЗАДАНИЕ 10: Динамическая маршрутизация OSPF (FRR) и резервный путь ---"
-      echo "Машины: 3 шт. (Debian 13, FRR) — R1 (lo 10.255.0.1), R2 (lo 10.255.0.2), R3 (lo 10.255.0.3)"
-      echo "Схема: R1(ens3)<->R2(ens3) [10.0.12.0/30]; R1(ens4)<->R3(ens3) [10.0.13.0/30]; R2(ens4)<->R3(ens4) [10.0.23.0/30]"
+      echo "Машины: 3 шт. (Debian 13, FRR) — rtr1 (lo 10.255.0.1), rtr2 (lo 10.255.0.2), rtr3 (lo 10.255.0.3)"
+      echo "Схема: rtr1(ens3)<->rtr2(ens3) [10.0.12.0/30]; rtr1(ens4)<->rtr3(ens3) [10.0.13.0/30]; rtr2(ens4)<->rtr3(ens4) [10.0.23.0/30]"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [НА ВСЕХ R1, R2, R3] Установка FRR, traceroute и включение IP forwarding
+# [НА ВСЕХ rtr1, rtr2, rtr3] Установка FRR, traceroute и включение IP forwarding
 apt update && apt install -y frr traceroute
 nano /etc/frr/daemons
 # Поменять строку: ospfd=yes
@@ -1240,8 +1281,8 @@ sysctl --system
 systemctl enable --now frr
 systemctl restart frr
 
-# [R1] Базовая настройка прямого канала (ens3 -> R2: 10.0.12.1/30)
-hostnamectl set-hostname R1
+# [RTR1 — rtr1] Базовая настройка прямого канала (ens3 -> rtr2: 10.0.12.1/30, area 0)
+hostnamectl set-hostname rtr1
 vtysh
 # Внутри vtysh выполнить:
 #   configure terminal
@@ -1258,8 +1299,8 @@ vtysh
 #   write memory
 #   exit
 
-# [R2] Базовая настройка прямого канала (ens3 -> R1: 10.0.12.2/30)
-hostnamectl set-hostname R2
+# [RTR2 — rtr2] Базовая настройка прямого канала (ens3 -> rtr1: 10.0.12.2/30, area 0)
+hostnamectl set-hostname rtr2
 vtysh
 # Внутри vtysh выполнить:
 #   configure terminal
@@ -1276,8 +1317,9 @@ vtysh
 #   write memory
 #   exit
 
-# [R1] Проверка соседства и обмена маршрутами
+# [RTR1 — rtr1] Проверка соседства Full, области 0 и маршрутов OSPF
 vtysh -c "show ip ospf neighbor"
+vtysh -c "show ip ospf interface"
 vtysh -c "show ip route ospf"
 ping -c 3 10.255.0.2
 EOF
@@ -1285,7 +1327,7 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [R1] Резервный линк ens4 к R3 с повышенной стоимостью cost 100
+# [RTR1 — rtr1] Резервный линк ens4 к rtr3 с повышенной стоимостью cost 100
 vtysh
 # Внутри vtysh выполнить:
 #   configure terminal
@@ -1298,7 +1340,7 @@ vtysh
 #   write memory
 #   exit
 
-# [R2] Резервный линк ens4 к R3 с повышенной стоимостью cost 100
+# [RTR2 — rtr2] Резервный линк ens4 к rtr3 с повышенной стоимостью cost 100
 vtysh
 # Внутри vtysh выполнить:
 #   configure terminal
@@ -1311,8 +1353,8 @@ vtysh
 #   write memory
 #   exit
 
-# [R3] Настройка транзитного маршрутизатора (ens3 -> R1, ens4 -> R2)
-hostnamectl set-hostname R3
+# [RTR3 — rtr3] Настройка третьего маршрутизатора (ens3 -> rtr1, ens4 -> rtr2, area 0)
+hostnamectl set-hostname rtr3
 vtysh
 # Внутри vtysh выполнить:
 #   configure terminal
@@ -1335,7 +1377,7 @@ vtysh
 #   write memory
 #   exit
 
-# [R1] Отключение основного канала, проверка переключения, восстановления и логов FRR
+# [RTR1 — rtr1] Отключение основного канала, проверка переключения, восстановления и логов FRR
 traceroute -n 10.255.0.2
 ip link set ens3 down
 sleep 6
@@ -1343,22 +1385,24 @@ vtysh -c "show ip route ospf"
 traceroute -n 10.255.0.2
 ip link set ens3 up
 sleep 15
+vtysh -c "show ip ospf neighbor"
 vtysh -c "show ip route ospf"
 traceroute -n 10.255.0.2
 journalctl -u frr -n 40 --no-pager
 EOF
-        echo "Защита: Алгоритм Дейкстры (SPF) в OSPF выбирает маршрут с минимальным суммарным cost: прямой канал R1-R2 имеет cost 10, обход через R3 — 100+100=200."
+        echo "Защита: Алгоритм Дейкстры (SPF) в OSPF area 0 выбирает маршрут с минимальным суммарным cost: прямой канал rtr1-rtr2 имеет cost 10, обход через rtr3 — 100+100=200."
       fi
       ;;
 
     11)
       echo "--- ЗАДАНИЕ 11: Сервер печати CUPS, виртуальный PDF-принтер и права ---"
-      echo "Машины: 2 шт. (Debian 13) — Print-server (192.168.1.1/24) + Client (192.168.1.2/24)"
-      echo "Схема: Print-server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — srv (192.168.1.1/24) + client (192.168.1.2/24)"
+      echo "Схема: srv(ens3) <-> client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [PRINT-SERVER 192.168.1.1] 1. Развёртывание CUPS и виртуальной очереди PDF_Lab
+# [PRINT-SERVER srv — 192.168.1.1] 1. Hostname, развёртывание CUPS и виртуальной очереди PDF_Lab
+hostnamectl set-hostname srv
 apt update && apt install -y cups cups-client printer-driver-cups-pdf
 systemctl enable --now cups
 cupsctl --remote-any --share-printers
@@ -1368,12 +1412,15 @@ nano /etc/cups/cupsd.conf
 systemctl restart cups
 
 lpadmin -p PDF_Lab -E -v cups-pdf:/ -m lsb/usr/cups-pdf/CUPS-PDF_opt.ppd -o printer-is-shared=true
-lpstat -p -d
+lpadmin -d PDF_Lab
+lpstat -v && lpstat -p -d
 
-# [КЛИЕНТ 192.168.1.2] 2. Отправка документа с фамилией студента по IPP
+# [КЛИЕНТ client — 192.168.1.2] 2. Hostname и отправка документа с реальной фамилией по IPP
+hostnamectl set-hostname client
 apt update && apt install -y cups-client
 nano ~/doc_test.txt
-# Вписать: Тестовый документ на печать — Студент И.И. 9САД-2.24
+# ВАЖНО: укажите свою реальную фамилию (или задайте её через [p]):
+#   Тестовый документ на печать — Студент И.И. 9САД-2.24
 lp -h 192.168.1.1:631 -d PDF_Lab ~/doc_test.txt
 lpstat -h 192.168.1.1:631 -W completed -o
 EOF
@@ -1381,7 +1428,7 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [PRINT-SERVER 192.168.1.1] Ограничение отправки группой и выделение прав оператора очереди
+# [PRINT-SERVER srv — 192.168.1.1] Ограничение отправки группой и выделение прав оператора очереди
 groupadd print_users
 groupadd print_ops
 useradd -m -s /bin/bash -G print_users puser1
@@ -1410,12 +1457,13 @@ EOF
 
     12)
       echo "--- ЗАДАНИЕ 12: Существующий каталог проекта и дисковые квоты на текущей ФС (ext4) ---"
-      echo "Машины: 1 шт. (Debian 13) — Server (квоты на текущей ФС /, доп. диск НЕ нужен)"
-      echo "Схема: Server(ens3) -> NAT/Cloud (для apt install quota)"
+      echo "Машины: 1 шт. (Debian 13) — srv (квоты строго на системном диске /, никаких /dev/loop!)"
+      echo "Схема: srv(ens3) -> NAT/Cloud (для apt install quota)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# Без создания нового диска/раздела/файла-образа — используем каталог на текущей ФС (/)
+# Строго без нового диска/раздела/файла-образа (/dev/loop запрещён) — каталог на текущей ФС (/)
+hostnamectl set-hostname srv
 apt update && apt install -y quota
 useradd -m -s /bin/bash qtest
 groupadd project_grp && usermod -aG project_grp qtest
@@ -1425,6 +1473,7 @@ chown qtest:project_grp /srv/project_store
 chmod 2775 /srv/project_store
 su qtest -c "nano /srv/project_store/init.txt"
 # Вписать: Тестовые данные — Студент И.И. 9САД-2.24
+findmnt --target /srv/project_store
 ls -la /srv/project_store
 EOF
       if [[ "$mode" == "2" ]]; then
@@ -1444,44 +1493,47 @@ mount | grep ' on / '
 quotacheck -cugmf /
 quotaon -v /
 
-# 3. Назначение квоты пользователю qtest: Soft = 20 МБ (20480 КБ), Hard = 30 МБ (30720 КБ)
+# 3. Назначение квоты пользователю qtest: 0 < Soft (20480 КБ) < Hard (30720 КБ)
 setquota -u qtest 20480 30720 0 0 /
 setquota -t 604800 604800 /
 
 # 4. Постепенное заполнение каталога: норма -> превышение soft (*) -> жёсткий отказ hard
 su qtest -c "dd if=/dev/zero of=/srv/project_store/file1.bin bs=1M count=15"
-quota -us qtest
+quota -w -f / -u qtest
 su qtest -c "dd if=/dev/zero of=/srv/project_store/file2.bin bs=1M count=10"
-quota -us qtest
+quota -w -f / -u qtest
 su qtest -c "dd if=/dev/zero of=/srv/project_store/file3.bin bs=1M count=10"
 
-# 5. Сводный отчёт о состоянии квот:
+# 5. Сводный отчёт о состоянии квот (quota -w проверяется автоскриптом: 0 < soft < hard):
+quota -w -f / -u qtest
 quota -us qtest
 repquota -uvs /
 EOF
-        echo "Защита: Квоты включены на текущей ФС (/) через usrquota,grpquota. После 25 МБ в quota -us появляется звёздочка (*) и отсчёт grace period (7days), а на 30 МБ запись прерывается ошибкой Disk quota exceeded."
+        echo "Защита: Каталог /srv/project_store лежит прямо на системном диске /. В quota -w видно 0 < 20480 < 30720: после 25 МБ включается льготный период (*, 7days), а на 30 МБ ядро блокирует запись (Disk quota exceeded)."
       fi
       ;;
 
     13)
       echo "--- ЗАДАНИЕ 13: Apache2 (VirtualHost, access.log и error.log) ---"
-      echo "Машины: 2 шт. (Debian 13) — Web-server (192.168.1.1/24) + Client (192.168.1.2/24)"
-      echo "Схема: Web-server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — srv (192.168.1.1/24) + client (192.168.1.2/24)"
+      echo "Схема: srv(ens3) <-> client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Установка Apache2 и размещение страницы с фамилией студента
+# [СЕРВЕР srv — 192.168.1.1] 1. Hostname, Apache2 и страница с РЕАЛЬНОЙ фамилией студента
+hostnamectl set-hostname srv
 apt update && apt install -y apache2
 mkdir -p /var/www/site1
 nano /var/www/site1/index.html
-# Вписать в файл:
+# ВАЖНО: ОБЯЗАТЕЛЬНО замените на свою реальную фамилию (или задайте её через [p]):
 #   <!DOCTYPE html><html lang="ru"><meta charset="utf-8">
 #   <body><h1>Сайт №1 — Студент И.И. 9САД-2.24</h1></body></html>
 cp /var/www/site1/index.html /var/www/html/index.html
 chown -R www-data:www-data /var/www/site1 /var/www/html
 systemctl enable --now apache2
 
-# [КЛИЕНТ 192.168.1.2] 2. Проверка открытия страницы с клиентского узла
+# [КЛИЕНТ client — 192.168.1.2] 2. Hostname и проверка открытия страницы с клиентского узла
+hostnamectl set-hostname client
 apt update && apt install -y curl
 curl -s http://192.168.1.1
 EOF
@@ -1489,10 +1541,10 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Настройка двух VirtualHost с отдельными именами и журналами
+# [СЕРВЕР srv — 192.168.1.1] 1. Настройка двух VirtualHost с разными именами и отдельными логами
 mkdir -p /var/www/site2
 nano /var/www/site2/index.html
-# Вписать в файл:
+# Вписать в файл (отличимый текст второго сайта для параметра second_marker):
 #   <!DOCTYPE html><html lang="ru"><meta charset="utf-8">
 #   <body><h1>Сайт №2 — Второй виртуальный хост</h1></body></html>
 chown -R www-data:www-data /var/www/site2
@@ -1520,7 +1572,7 @@ nano /etc/apache2/sites-available/site2.lab.conf
 
 mkdir -p /var/www/site2/err_test
 nano /var/www/site2/err_test/.htaccess
-# Вписать строку для проверки записи ошибки конфигурации в site2_error.log:
+# Вписать строку для генерации записи в site2_error.log:
 #   InvalidDirectiveTest
 
 a2dissite 000-default.conf
@@ -1528,7 +1580,7 @@ a2ensite site1.lab.conf site2.lab.conf
 apache2ctl configtest && apache2ctl -S
 systemctl reload apache2
 
-# [КЛИЕНТ 192.168.1.2] 2. Проверка выбора обоих виртуальных хостов по заголовку Host
+# [КЛИЕНТ client — 192.168.1.2] 2. Проверка двух разных URL (http://site1.lab и http://site2.lab)
 nano /etc/hosts
 # Добавить строку: 192.168.1.1 site1.lab site2.lab
 curl -s http://site1.lab
@@ -1536,26 +1588,28 @@ curl -s http://site2.lab
 curl -I http://site2.lab/missing_page
 curl -I http://site2.lab/err_test/
 
-# [СЕРВЕР 192.168.1.1] 3. Поиск запросов в access.log и диагностика ошибок в site2_error.log
+# [СЕРВЕР srv — 192.168.1.1] 3. Проверка записей в access.log и ошибок в site2_error.log
 tail -n 10 /var/log/apache2/site1_access.log
 tail -n 10 /var/log/apache2/site2_access.log
 tail -n 15 /var/log/apache2/site2_error.log /var/log/apache2/error.log
 EOF
-        echo "Защита: Name-based VirtualHost выбирает сайт по заголовку Host (ServerName); при несовпадении отдаётся первый активный vhost (apache2ctl -S). Запросы 200/404 пишутся в access.log, а синтаксические и серверные сбои — в error.log и ловятся apache2ctl configtest."
+        echo "Защита: Name-based VirtualHost выбирает сайт по заголовку Host (ServerName); 000-default отключён. Запросы 200/404 фиксируются в access.log, а ошибки разбора/сервера — в error.log."
       fi
       ;;
 
     14)
-      echo "--- ЗАДАНИЕ 14: Обратный прокси Nginx (HTTP -> HTTPS с TLS и SAN) ---"
-      echo "Машины: 3 шт. (Debian 13) — Backend (.1:8080) + Proxy-Nginx (.2) + Client (.3)"
+      echo "--- ЗАДАНИЕ 14: Обратный прокси Nginx (HTTP -> HTTPS с учебным CA и SAN) ---"
+      echo "Машины: 3 шт. (Debian 13) — Backend srv1 (.1:8080) + Proxy srv2 (.2) + Client client (.3)"
       echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [BACKEND 192.168.1.1] 1. Развёртывание внутреннего веб-приложения на порту 8080
+# [BACKEND srv1 — 192.168.1.1] 1. Hostname и внутреннее веб-приложение на порту 8080
+hostnamectl set-hostname srv1
 mkdir -p /srv/backend
 nano /srv/backend/index.html
-# Вписать: <h1>Backend App — Студент И.И. 9САД-2.24</h1>
+# Вписать (отличимый текст приложения для параметра marker):
+#   <h1>Backend App — Студент И.И. 9САД-2.24</h1>
 nano /etc/systemd/system/backend-http.service
 # Вписать в файл:
 #   [Unit]
@@ -1568,7 +1622,8 @@ nano /etc/systemd/system/backend-http.service
 #   WantedBy=multi-user.target
 systemctl daemon-reload && systemctl enable --now backend-http.service
 
-# [PROXY 192.168.1.2] 2. Публикация приложения через обратный прокси Nginx по HTTP
+# [PROXY srv2 — 192.168.1.2] 2. Hostname srv2 (!) и публикация приложения через Nginx по HTTP
+hostnamectl set-hostname srv2
 apt update && apt install -y nginx openssl openssh-server
 useradd -m -s /bin/bash sshuser
 passwd sshuser   # ввести пароль: Pass123!
@@ -1586,11 +1641,12 @@ nano /etc/nginx/sites-available/app-proxy
 #           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 #       }
 #   }
-rm -f /etc/nginx/sites-enabled/default
+rm -f /etc/nginx/sites-enabled/default /var/www/html/index.nginx-debian.html
 ln -sf /etc/nginx/sites-available/app-proxy /etc/nginx/sites-enabled/app-proxy
 nginx -t && systemctl reload nginx
 
-# [КЛИЕНТ 192.168.1.3] 3. Проверка открытия приложения через прокси по HTTP
+# [КЛИЕНТ client — 192.168.1.3] 3. Hostname и проверка приложения через прокси по HTTP
+hostnamectl set-hostname client
 apt update && apt install -y curl ca-certificates openssh-client
 nano /etc/hosts
 # Добавить строку: 192.168.1.2 app.lab.local
@@ -1600,13 +1656,28 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [PROXY 192.168.1.2] 1. Выпуск TLS-сертификата с SAN и настройка редиректа HTTP -> HTTPS
+# [PROXY srv2 — 192.168.1.2] 1. Учебный Root CA + сертификат сайта строго с SAN (subjectAltName)
 mkdir -p /etc/nginx/ssl
-openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout /etc/nginx/ssl/app.key -out /etc/nginx/ssl/app.crt -subj "/CN=app.lab.local" -addext "subjectAltName=DNS:app.lab.local,IP:192.168.1.2"
-cp /etc/nginx/ssl/app.crt /tmp/app.crt
+openssl req -x509 -nodes -days 3650 -newkey rsa:2048 -keyout /etc/nginx/ssl/ca.key -out /etc/nginx/ssl/ca.crt -subj "/CN=Lab Root CA" -addext "keyUsage=critical,keyCertSign,cRLSign"
+openssl req -nodes -newkey rsa:2048 -keyout /etc/nginx/ssl/app.key -out /etc/nginx/ssl/app.csr -subj "/CN=app.lab.local"
+
+nano /etc/nginx/ssl/app.ext
+# Вписать в файл (SAN DNS:app.lab.local обязателен, т.к. CN игнорируется в TLS!):
+#   basicConstraints=critical,CA:FALSE
+#   keyUsage=critical,digitalSignature,keyEncipherment
+#   extendedKeyUsage=serverAuth
+#   subjectKeyIdentifier=hash
+#   authorityKeyIdentifier=keyid,issuer
+#   subjectAltName=DNS:app.lab.local,IP:192.168.1.2
+
+openssl x509 -req -days 365 -in /etc/nginx/ssl/app.csr -CA /etc/nginx/ssl/ca.crt -CAkey /etc/nginx/ssl/ca.key -CAcreateserial -out /etc/nginx/ssl/app.crt -extfile /etc/nginx/ssl/app.ext
+cat /etc/nginx/ssl/app.crt /etc/nginx/ssl/ca.crt > /etc/nginx/ssl/fullchain.crt
+openssl x509 -in /etc/nginx/ssl/app.crt -noout -ext subjectAltName
+openssl verify -CAfile /etc/nginx/ssl/ca.crt -purpose sslserver -verify_hostname app.lab.local /etc/nginx/ssl/app.crt
+cp /etc/nginx/ssl/ca.crt /tmp/ca.crt
 
 nano /etc/nginx/sites-available/app-proxy
-# Вписать в файл:
+# Вписать в файл (редирект 301 строго на HTTPS того же хоста $host!):
 #   server {
 #       listen 80;
 #       server_name app.lab.local;
@@ -1615,7 +1686,7 @@ nano /etc/nginx/sites-available/app-proxy
 #   server {
 #       listen 443 ssl;
 #       server_name app.lab.local;
-#       ssl_certificate /etc/nginx/ssl/app.crt;
+#       ssl_certificate /etc/nginx/ssl/fullchain.crt;
 #       ssl_certificate_key /etc/nginx/ssl/app.key;
 #       ssl_protocols TLSv1.2 TLSv1.3;
 #       access_log /var/log/nginx/app_access.log;
@@ -1629,32 +1700,34 @@ nano /etc/nginx/sites-available/app-proxy
 #   }
 nginx -t && systemctl reload nginx
 
-# [КЛИЕНТ 192.168.1.3] 2. Доверие сертификату и проверка редиректа 301 + HTTPS без -k
-scp sshuser@192.168.1.2:/tmp/app.crt /usr/local/share/ca-certificates/app-lab.crt
+# [КЛИЕНТ client — 192.168.1.3] 2. Доверие корневому CA и проверка редиректа 301 + строгого HTTPS
+scp sshuser@192.168.1.2:/tmp/ca.crt /usr/local/share/ca-certificates/lab-root-ca.crt
 update-ca-certificates
 curl -I http://app.lab.local
 curl -sS https://app.lab.local
 
-# [PROXY 192.168.1.2] 3. Изучение журналов запросов обратного прокси
+# [PROXY srv2 — 192.168.1.2] 3. Изучение журналов запросов обратного прокси
 tail -n 15 /var/log/nginx/app_access.log /var/log/nginx/app_error.log
 EOF
-        echo "Защита: Nginx выполняет TLS-терминацию и скрывает внутренний порт 8080 бэкенда. Расширение subjectAltName (SAN) обязательно для доверия в современных TLS-клиентах."
+        echo "Защита: Учебный CA (keyCertSign) подписывает сертификат сайта с SAN (DNS:app.lab.local) и EKU serverAuth — это проходит строгую проверку цепочки VERIFY_X509_STRICT в Python 3.13 и браузерах без флага -k."
       fi
       ;;
 
     15)
-      echo "--- ЗАДАНИЕ 15: MariaDB (связанные таблицы, мин. права и удалённый доступ) ---"
-      echo "Машины: 2 шт. (Debian 13) — DB-server (192.168.1.1/24) + App-client (192.168.1.2/24)"
-      echo "Схема: DB-server(ens3) <-> App-client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "--- ЗАДАНИЕ 15: MariaDB (2 таблицы по 2 записи, FK, мин. права и сеть) ---"
+      echo "Машины: 2 шт. (Debian 13) — srv (192.168.1.1/24) + client (192.168.1.2/24)"
+      echo "Схема: srv(ens3) <-> client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [DB-SERVER 192.168.1.1] Развёртывание MariaDB, БД и двух связанных таблиц
+# [DB-SERVER srv — 192.168.1.1] Hostname, MariaDB (локальный сокет), РОВНО 2 таблицы по 2 записи + FK
+hostnamectl set-hostname srv
 apt update && apt install -y mariadb-server
 systemctl enable --now mariadb
 
 mariadb
-# Внутри SQL-консоли выполнить:
+# ВАЖНО: ОБЯЗАТЕЛЬНО укажите свою реальную фамилию в full_name (или задайте через [p])!
+# В базе должно быть РОВНО 2 таблицы и РОВНО по 2 записи в каждой!
 #   SET NAMES utf8mb4;
 #   CREATE DATABASE lab_accounting CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 #   USE lab_accounting;
@@ -1675,7 +1748,7 @@ mariadb
 #   INSERT INTO departments (name) VALUES ('Сетевое администрирование'), ('Информационная безопасность');
 #   INSERT INTO employees (full_name, dept_id, role) VALUES
 #     ('Студент И.И. 9САД-2.24', 1, 'Системный администратор'),
-#     ('Иванов А.А.', 2, 'Инженер ИБ');
+#     ('Сидоров А.А.', 2, 'Инженер ИБ');
 #
 #   SELECT e.id, e.full_name, d.name AS department, e.role
 #   FROM employees e JOIN departments d ON e.dept_id = d.id;
@@ -1685,7 +1758,7 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [DB-SERVER 192.168.1.1] 1. Сетевой доступ и пользователь приложения с минимальными правами
+# [DB-SERVER srv — 192.168.1.1] 1. Сетевой порт 3306 и пользователь приложения с мин. правами DML
 nano /etc/mysql/mariadb.conf.d/50-server.cnf
 # Найти строку bind-address и поменять на: bind-address = 0.0.0.0
 systemctl restart mariadb
@@ -1694,29 +1767,34 @@ ss -tlnp | grep 3306
 mariadb
 # Внутри SQL-консоли выполнить:
 #   CREATE USER 'appuser'@'192.168.1.2' IDENTIFIED BY 'AppPass123!';
-#   GRANT SELECT, INSERT, UPDATE ON lab_accounting.* TO 'appuser'@'192.168.1.2';
+#   GRANT SELECT, INSERT, UPDATE, DELETE ON lab_accounting.* TO 'appuser'@'192.168.1.2';
 #   FLUSH PRIVILEGES;
 #   SHOW GRANTS FOR 'appuser'@'192.168.1.2';
 #   EXIT;
 
-# [APP-CLIENT 192.168.1.2] 2. Проверка чтения/изменения и отказа в административных операциях
+# [APP-CLIENT client — 192.168.1.2] 2. Тест чтения/изменения (с удалением тестовой 3-й строки!) и отказа DDL
+hostnamectl set-hostname client
 apt update && apt install -y mariadb-client
-mariadb -h 192.168.1.1 -u appuser -pAppPass123! lab_accounting -e "SELECT * FROM employees; INSERT INTO employees (full_name, dept_id, role) VALUES ('Петров П.П.', 1, 'Стажёр'); UPDATE employees SET role='Ведущий админ' WHERE id=1;"
+mariadb -h 192.168.1.1 -u appuser -pAppPass123! lab_accounting -e "SELECT * FROM employees; UPDATE employees SET role='Ведущий админ' WHERE id=1; INSERT INTO employees (full_name, dept_id, role) VALUES ('Тест Вставки', 1, 'Стажёр'); DELETE FROM employees WHERE full_name='Тест Вставки'; SELECT * FROM employees;"
 mariadb -h 192.168.1.1 -u appuser -pAppPass123! lab_accounting -e "DROP TABLE employees;"
 mariadb -h 192.168.1.1 -u appuser -pAppPass123! -e "CREATE USER 'hack'@'%' IDENTIFIED BY '123';"
+
+# [DB-SERVER srv — 192.168.1.1] 3. Контроль финала: в обеих таблицах строго по 2 записи!
+mariadb lab_accounting -e "SELECT (SELECT COUNT(*) FROM departments) AS dept_cnt, (SELECT COUNT(*) FROM employees) AS emp_cnt;"
 EOF
-        echo "Защита: Принцип наименьших привилегий: привязка учётной записи к IP клиента ('appuser'@'192.168.1.2') и выдача только DML (SELECT, INSERT, UPDATE) без прав DDL и администрирования."
+        echo "Защита: Привязка 'appuser'@'192.168.1.2' ограничивает доступ только DML над lab_accounting без прав DROP/CREATE USER. Тестовая 3-я строка сразу удаляется, чтобы в обеих таблицах оставалось строго по 2 записи."
       fi
       ;;
 
     16)
       echo "--- ЗАДАНИЕ 16: Moodle на Debian 13 (MariaDB, Apache + PHP 8.4) ---"
-      echo "Машины: 2 шт. (Debian 13) — Moodle-server (192.168.1.1/24) + Client с браузером (.2)"
-      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt/Moodle — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — srv (192.168.1.1/24) + client с браузером (192.168.1.2/24)"
+      echo "Схема: srv(ens3) <-> client(ens3) в сети 192.168.1.0/24; для apt/Moodle — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] Подготовка пакетов и СУБД MariaDB для Moodle
+# [СЕРВЕР srv — 192.168.1.1] Hostname, подготовка пакетов и СУБД MariaDB для Moodle
+hostnamectl set-hostname srv
 apt update && apt install -y mariadb-server apache2 libapache2-mod-php php php-mysql php-curl php-gd php-intl php-mbstring php-xml php-zip php-cli php-soap php-opcache git unzip curl
 systemctl enable --now mariadb apache2
 
@@ -1727,18 +1805,20 @@ mariadb
 #   GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, CREATE TEMPORARY TABLES, DROP, INDEX, ALTER ON moodle.* TO 'moodleuser'@'localhost';
 #   FLUSH PRIVILEGES;
 #   EXIT;
-mariadb -u moodleuser -pMoodlePass123! moodle -e "SHOW TABLES; SELECT CURRENT_USER();"
+mariadb -u moodleuser -pMoodlePass123! moodle -e "SHOW TABLES; SELECT CURRENT_USER(); SHOW GRANTS;"
+mariadb -u moodleuser -pMoodlePass123! -e "CREATE DATABASE forbid_test;"   # демонстрация границ прав (Access denied)
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Настройка PHP 8.4, загрузка Moodle 5.0 и VirtualHost
+# [СЕРВЕР srv — 192.168.1.1] 1. Настройка PHP 8.4, загрузка Moodle 5.0 и VirtualHost
 nano /etc/php/8.4/apache2/php.ini
 # Найти (Ctrl+W) max_input_vars, раскомментировать и задать: max_input_vars = 5000
 nano /etc/php/8.4/cli/php.ini
 # Найти (Ctrl+W) max_input_vars, раскомментировать и задать: max_input_vars = 5000
 
+rm -f /var/www/html/index.html
 git clone -b MOODLE_500_STABLE --depth 1 https://github.com/moodle/moodle.git /var/www/html/moodle
 mkdir -p /var/moodledata
 chown -R www-data:www-data /var/www/html/moodle /var/moodledata
@@ -1759,44 +1839,50 @@ nano /etc/apache2/sites-available/moodle.conf
 a2dissite 000-default.conf && a2ensite moodle.conf
 apache2ctl configtest && systemctl reload apache2
 
-# [КЛИЕНТ 192.168.1.2] 2. Завершить первичную установку Moodle в браузере (до запроса SELECT!):
+# [КЛИЕНТ client — 192.168.1.2] 2. Hostname и первичная установка Moodle в браузере (до запроса SELECT!):
+hostnamectl set-hostname client
 #   1) Открыть http://192.168.1.1 -> выбрать язык (ru), каталог данных: /var/moodledata
 #   2) Драйвер БД: MariaDB (native/mariadb)
 #   3) Хост БД: localhost | Имя БД: moodle | Пользователь: moodleuser | Пароль: MoodlePass123!
-#   4) Задать пароль администратора Moodle и создать курс:
+#   4) Задать пароль администратора Moodle и создать курс (ВАЖНО: с реальной фамилией!):
 #      Полное название курса: Администрирование — Студент И.И. 9САД-2.24
 
-# [СЕРВЕР 192.168.1.1] 3. После завершения веб-установки: перезапуск служб и проверка таблицы mdl_course
+# [СЕРВЕР srv — 192.168.1.1] 3. Проверка персистентности курса после перезапуска MariaDB и Apache
 systemctl restart mariadb apache2
 systemctl is-active mariadb apache2
 mariadb -u moodleuser -pMoodlePass123! moodle -e "SELECT id, fullname FROM mdl_course;"
+
+# [КЛИЕНТ client — 192.168.1.2] 4. Подтверждение ответа Moodle после рестарта служб
+curl -sL http://192.168.1.1 | head -n 15
 EOF
-        echo "Защита: В Debian 13 используется PHP 8.4 (ветка MOODLE_500_STABLE поддерживает PHP 8.4, в отличие от 4.5). Каталог /var/moodledata выносится за пределы корня сайта, а max_input_vars >= 5000 обязателен."
+        echo "Защита: В Debian 13 используется PHP 8.4 (ветка MOODLE_500_STABLE). Каталог /var/moodledata вынесен за пределы корня сайта, max_input_vars = 5000, а курс сохраняется в MariaDB после рестарта служб."
       fi
       ;;
 
     17)
-      echo "--- ЗАДАНИЕ 17: Docker (контейнер, сборка образа и save/load) ---"
-      echo "Машины: 2 шт. (Debian 13) — Node1 (192.168.1.1/24) + Node2 (192.168.1.2/24)"
-      echo "Схема: Node1(ens3) <-> Node2(ens3) в сети 192.168.1.0/24; для apt/Docker — 2-й интерфейс в NAT/Cloud"
+      echo "--- ЗАДАНИЕ 17: Docker (контейнер, сборка образа и save/load с тем же SHA-256) ---"
+      echo "Машины: 2–3 шт. (Debian 13) — srv1 (192.168.1.1) + srv2 (192.168.1.2) [+ client (.3)]"
+      echo "Схема: srv1(ens3) <-> srv2(ens3) [и client] в сети 192.168.1.0/24; для apt/Docker — 2-й интерфейс в NAT"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [NODE 1 192.168.1.1] 1. Запуск контейнера с веб-страницей студента
+# [NODE 1 srv1 — 192.168.1.1] 1. Hostname srv1 и запуск контейнера со страницей студента
+hostnamectl set-hostname srv1
 apt update && apt install -y docker.io curl
 systemctl enable --now docker
 
 mkdir -p /opt/myweb
 nano /opt/myweb/index.html
-# Вписать в файл:
+# ВАЖНО: ОБЯЗАТЕЛЬНО укажите свою реальную фамилию (или задайте её через [p]):
 #   <!DOCTYPE html>
 #   <html lang="ru"><meta charset="utf-8">
 #   <body><h1>Docker Lab — Студент И.И. 9САД-2.24</h1></body></html>
 
-docker run -d --name web-base -p 8080:80 -v /opt/myweb:/usr/share/nginx/html:ro nginx:alpine
+docker run -d --name web-base --restart unless-stopped -p 8080:80 -v /opt/myweb:/usr/share/nginx/html:ro nginx:alpine
 docker ps
 
-# [NODE 2 192.168.1.2] 2. Подготовка второго узла и подтверждение получения страницы
+# [NODE 2 srv2 — 192.168.1.2] 2. Hostname srv2 и проверка страницы первого узла по сети
+hostnamectl set-hostname srv2
 apt update && apt install -y docker.io openssh-server curl
 useradd -m -s /bin/bash sshuser
 passwd sshuser   # ввести пароль: Pass123!
@@ -1807,7 +1893,7 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [NODE 1 192.168.1.1] 1. Сборка собственного образа и выгрузка в tar-архив
+# [NODE 1 srv1 — 192.168.1.1] 1. Сборка собственного образа, фиксация полного SHA-256 ID и docker save
 cd /opt/myweb
 nano Dockerfile
 # Вписать в файл:
@@ -1816,32 +1902,41 @@ nano Dockerfile
 #   EXPOSE 80
 
 docker build -t lab-web:1.0 .
+# Переключаем контейнер на srv1 на собранный образ и выводим ПОЛНЫЙ ID (для параметра image_id!):
+docker rm -f web-base
+docker run -d --name web-base --restart unless-stopped -p 8080:80 lab-web:1.0
+docker image inspect --format '{{.Id}}' lab-web:1.0
+
 docker save -o /tmp/lab-web-1.0.tar lab-web:1.0
 scp /tmp/lab-web-1.0.tar sshuser@192.168.1.2:/tmp/
 
-# [NODE 2 192.168.1.2] 2. Импорт образа без внешнего реестра и запуск контейнера
+# [NODE 2 srv2 — 192.168.1.2] 2. Импорт docker load (сохраняет тот же SHA-256 ID!) и запуск на :8081
 docker load -i /tmp/lab-web-1.0.tar
+docker image inspect --format '{{.Id}}' lab-web:1.0
 docker run -d --name web-imported --restart unless-stopped -p 8081:80 lab-web:1.0
 docker ps
+curl -s http://192.168.1.1:8080
 curl -s http://192.168.1.2:8081
+# (Если выделена 3-я ВМ клиента — задать на ней hostnamectl set-hostname client и проверить оба URL)
 EOF
-        echo "Защита: docker save выгружает все слои образа и манифест в tar-архив, а docker load импортирует их на втором узле полностью автономно без Docker Hub."
+        echo "Защита: docker save / docker load переносят слои и манифест образа без реестра с полным сохранением 64-символьного SHA-256 Image ID (docker image inspect --format '{{.Id}}' lab-web:1.0)."
       fi
       ;;
 
     18)
       echo "--- ЗАДАНИЕ 18: Docker Compose (одиночный контейнер и веб-приложение с публикацией порта) ---"
-      echo "Машины: 2 шт. (Debian 13) — Docker-server (192.168.1.1/24) + Client (192.168.1.2/24)"
-      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt/Docker — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — srv (192.168.1.1/24) + client (192.168.1.2/24)"
+      echo "Схема: srv(ens3) <-> client(ens3) в сети 192.168.1.0/24; для apt/Docker — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [DOCKER-SERVER 192.168.1.1] 1. Установка Docker и Docker Compose (пакет docker-compose в Debian 13)
+# [DOCKER-SERVER srv — 192.168.1.1] 1. Hostname, установка Docker и Docker Compose
+hostnamectl set-hostname srv
 apt update && apt install -y docker.io docker-compose curl
 systemctl enable --now docker
 docker compose version
 
-# [DOCKER-SERVER 192.168.1.1] 2. Базовый compose.yaml с одним контейнером из готового образа
+# [DOCKER-SERVER srv — 192.168.1.1] 2. Базовый compose.yaml с одним контейнером из готового образа
 mkdir -p /opt/compose-lab && cd /opt/compose-lab
 nano compose.yaml
 # Вписать в файл:
@@ -1859,11 +1954,11 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [DOCKER-SERVER 192.168.1.1] 1. Веб-приложение с фамилией студента, сетью, healthcheck и портом 8080
+# [DOCKER-SERVER srv — 192.168.1.1] 1. Веб-приложение с реальной фамилией, сетью, healthcheck и портом 8080
 cd /opt/compose-lab
 mkdir -p /opt/compose-lab/html
 nano /opt/compose-lab/html/index.html
-# Вписать в файл:
+# ВАЖНО: ОБЯЗАТЕЛЬНО укажите свою реальную фамилию (или задайте её через [p]):
 #   <!DOCTYPE html>
 #   <html lang="ru"><meta charset="utf-8">
 #   <body>
@@ -1896,27 +1991,31 @@ nano compose.yaml
 
 docker compose down
 docker compose up -d
-sleep 10
+sleep 12
+docker compose restart
+sleep 12
 docker compose ps
 docker inspect --format='{{.Name}}: {{.State.Health.Status}}' lab_web_app
 docker compose logs --tail=20 web
 
-# [КЛИЕНТ 192.168.1.2] 2. Проверка доступа к опубликованному порту с клиентского узла
+# [КЛИЕНТ client — 192.168.1.2] 2. Hostname и проверка опубликованного порта 8080 по сети
+hostnamectl set-hostname client
 apt update && apt install -y curl
 curl -s http://192.168.1.1:8080
 EOF
-        echo "Защита: В Debian 13 плагин Compose v2 ставится пакетом docker-compose. Файл compose.yaml декларативно задаёт порты (8080:80), тома, изолированную сеть и проверку готовности healthcheck."
+        echo "Защита: В Debian 13 Compose ставится пакетом docker-compose. Файл compose.yaml декларативно задаёт публикацию порта 8080:80, том ./html, сеть app_net, автоперезапуск и healthcheck."
       fi
       ;;
 
     19)
       echo "--- ЗАДАНИЕ 19: Ansible (inventory, playbook для Nginx и идемпотентность) ---"
-      echo "Машины: 2 шт. (Debian 13) — Control (192.168.1.1/24) + Managed (192.168.1.2/24)"
-      echo "Схема: Control(ens3) <-> Managed(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — control (192.168.1.1/24) + srv (192.168.1.2/24)"
+      echo "Схема: control(ens3) <-> srv(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [MANAGED 192.168.1.2] 1. Настройка SSH, sudo без пароля и пользователя sshuser
+# [MANAGED srv — 192.168.1.2] 1. Hostname, SSH, sudo без пароля и пользователь sshuser
+hostnamectl set-hostname srv
 apt update && apt install -y openssh-server python3 sudo
 useradd -m -s /bin/bash sshuser
 passwd sshuser   # ввести пароль: Pass123!
@@ -1927,7 +2026,8 @@ nano /etc/sudoers.d/sshuser
 chmod 440 /etc/sudoers.d/sshuser
 systemctl enable --now ssh
 
-# [CONTROL 192.168.1.1] 2. Установка Ansible, ключи SSH и проверка inventory
+# [CONTROL control — 192.168.1.1] 2. Hostname control, Ansible, ключи SSH и отдельный файл inventory
+hostnamectl set-hostname control
 apt update && apt install -y ansible openssh-client curl
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
 ssh-copy-id sshuser@192.168.1.2
@@ -1940,7 +2040,7 @@ nano ansible.cfg
 #   host_key_checking = False
 
 nano inventory.ini
-# Вписать в файл:
+# Вписать в файл (НЕ localhost — отдельный управляемый узел node1!):
 #   [web]
 #   node1 ansible_host=192.168.1.2 ansible_user=sshuser
 
@@ -1950,10 +2050,10 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [CONTROL 192.168.1.1] Шаблон страницы, playbook и повторный запуск (идемпотентность)
+# [CONTROL control — 192.168.1.1] Шаблон с фамилией, отдельный playbook и сохранение повторного запуска
 cd ~/ansible-nginx
 nano index.html.j2
-# Вписать в файл:
+# ВАЖНО: ОБЯЗАТЕЛЬНО укажите свою реальную фамилию (или задайте её через [p]):
 #   <!DOCTYPE html>
 #   <html lang="ru"><head><meta charset="utf-8"><title>Ansible Lab</title></head>
 #   <body>
@@ -1972,6 +2072,11 @@ nano deploy_nginx.yml
 #         ansible.builtin.package:
 #           name: nginx
 #           state: present
+#
+#       - name: Remove default nginx page
+#         ansible.builtin.file:
+#           path: /var/www/html/index.nginx-debian.html
+#           state: absent
 #
 #       - name: Deploy custom index page
 #         ansible.builtin.template:
@@ -1994,27 +2099,30 @@ nano deploy_nginx.yml
 #           name: nginx
 #           state: reloaded
 
+# Первый запуск (применение) и ВТОРОЙ запуск с сохранением PLAY RECAP (changed=0, failed=0):
 ansible-playbook deploy_nginx.yml
-ansible-playbook deploy_nginx.yml
+ansible-playbook deploy_nginx.yml | tee ~/ansible_recap.txt
 curl -s http://192.168.1.2
 EOF
-        echo "Защита: Идемпотентность: при втором запуске целевое состояние уже достигнуто, поэтому Ansible возвращает ok=3, changed=0 и не вызывает handler Reload nginx."
+        echo "Защита: Два отдельных файла (inventory.ini и deploy_nginx.yml), узел node1 (не localhost). При повторном запуске в ~/ansible_recap.txt фиксируется ok=4, changed=0, failed=0 (идемпотентность)."
       fi
       ;;
 
     20)
       echo "--- ЗАДАНИЕ 20: Межсетевой экран nftables (policy drop, SSH и логирование) ---"
-      echo "Машины: 3 шт. (Debian 13) — Server (.1) + Admin-cli (.2) + Regular-cli (.3)"
+      echo "Машины: 3 шт. (Debian 13) — srv (.1) + admin (.2) + limited (.3)"
       echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Базовая входящая политика nftables (доступны SSH и HTTP)
+# [СЕРВЕР srv — 192.168.1.1] 1. Hostname srv и базовая входящая политика nftables (SSH + HTTP)
+hostnamectl set-hostname srv
 systemctl stop apache2 2>/dev/null
 apt update && apt install -y nftables nginx openssh-server
+rm -f /var/www/html/index.nginx-debian.html
 mkdir -p /var/www/html
 nano /var/www/html/index.html
-# Вписать в /var/www/html/index.html: Firewall Test — Студент И.И. 9САД-2.24
+# Вписать в /var/www/html/index.html: <h1>Firewall Test — Студент И.И. 9САД-2.24</h1>
 systemctl enable --now nginx ssh nftables
 
 nano /etc/nftables.conf
@@ -2035,7 +2143,8 @@ nano /etc/nftables.conf
 #   }
 nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
 
-# [КЛИЕНТ 192.168.1.2] 2. Проверка разрешённых (80, 22) и закрытых (8080) портов со второго узла
+# [АДМИН-КЛИЕНТ admin — 192.168.1.2] 2. Hostname admin и проверка открытых (80, 22) и закрытого (8080) портов
+hostnamectl set-hostname admin
 apt update && apt install -y curl openssh-client
 curl -s http://192.168.1.1
 ssh -o ConnectTimeout=3 root@192.168.1.1
@@ -2045,7 +2154,7 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Ограничение SSH адресом .2, HTTP для сети и логирование запретов
+# [СЕРВЕР srv — 192.168.1.1] 1. Ограничение SSH адресом admin (.2), HTTP для сети, policy drop + log
 nano /etc/nftables.conf
 # Вписать в файл:
 #   #!/usr/sbin/nft -f
@@ -2068,46 +2177,50 @@ nano /etc/nftables.conf
 nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
 systemctl restart nftables
 
-# [АДМИН-КЛИЕНТ 192.168.1.2] 2. Разрешённые HTTP и SSH, запрещённый порт 8080
+# [АДМИН-КЛИЕНТ admin — 192.168.1.2] 2. Разрешённые HTTP и SSH, запрещённый порт 8080
 curl -s http://192.168.1.1
 ssh -o ConnectTimeout=3 root@192.168.1.1
 curl --connect-timeout 3 http://192.168.1.1:8080
 
-# [КЛИЕНТ 192.168.1.3] 3. Проверка: HTTP разрешён, а SSH и порт 8080 блокируются и логируются
+# [КЛИЕНТ ОГРАНИЧЕННЫЙ limited — 192.168.1.3] 3. Hostname limited: HTTP доступен, SSH и 8080 отсекаются
+hostnamectl set-hostname limited
 apt update && apt install -y curl openssh-client
 curl -s http://192.168.1.1
 ssh -o ConnectTimeout=3 root@192.168.1.1
 curl --connect-timeout 3 http://192.168.1.1:8080
 
-# [СЕРВЕР 192.168.1.1] 4. Проверка счётчиков правил и журнала ядра
+# [СЕРВЕР srv — 192.168.1.1] 4. Проверка счётчиков правил (hook input, policy drop, log) и журнала ядра
 nft -a list ruleset
 journalctl -k | grep "NFT-INPUT-DROP" | tail -n 15
 EOF
-        echo "Защита: Правила в цепочке обрабатываются сверху вниз до первого терминального вердикта (accept/drop): сначала lo и conntrack (established,related), затем точечные accept, в конце log + drop."
+        echo "Защита: В цепочке hook input действуют policy drop и явное правило log + drop: сначала lo и conntrack (established,related), затем SSH только для admin (.2) и HTTP для подсети, прочее отсекается с записью в журнал."
       fi
       ;;
 
     21)
       echo "--- ЗАДАНИЕ 21: Полная, инкрементальная и дифференциальная копии ---"
-      echo "Машины: 2 шт. (Debian 13) — Server1 (192.168.1.1/24) + Server2-backup (192.168.1.2/24)"
-      echo "Схема: Server1(ens3) <-> Server2(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — srv1 (192.168.1.1/24) + srv2 (192.168.1.2/24)"
+      echo "Схема: srv1(ens3) <-> srv2(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [SERVER 2 192.168.1.2] 1. Подготовка узла хранения резервных копий
+# [SERVER 2 srv2 — 192.168.1.2] 1. Hostname srv2 и подготовка узла хранения резервных копий
+hostnamectl set-hostname srv2
 apt update && apt install -y openssh-server
 useradd -m -s /bin/bash sshuser
 passwd sshuser   # ввести пароль: Pass123!
 systemctl enable --now ssh
 
-# [SERVER 1 192.168.1.1] 2. Набор данных с фамилией студента и полная копия на Server 2
+# [SERVER 1 srv1 — 192.168.1.1] 2. Hostname srv1, данные с фамилией и полная копия на srv2 (в виде КАТАЛОГА и архива!)
+hostnamectl set-hostname srv1
 apt update && apt install -y openssh-client
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
 ssh-copy-id sshuser@192.168.1.2
 
 mkdir -p /srv/important /tmp/bkp
 nano /srv/important/report.txt
-# Вписать: Главный отчёт (версия 1) — Студент И.И. 9САД-2.24
+# ВАЖНО: укажите свою реальную фамилию (или задайте её через [p]):
+#   Главный отчёт (версия 1) — Студент И.И. 9САД-2.24
 dd if=/dev/urandom of=/srv/important/base_blob.bin bs=1M count=5 status=none
 
 tar -czpf /tmp/bkp/full.tar.gz -g /tmp/bkp/full.snar /srv/important
@@ -2116,14 +2229,16 @@ cat /tmp/bkp/full_manifest.txt
 cp /tmp/bkp/full.snar /tmp/bkp/inc.snar
 cp /tmp/bkp/full.snar /tmp/bkp/diff.snar
 
-ssh sshuser@192.168.1.2 "mkdir -p ~/backups"
+# На srv2 создаём и архив, и готовый КАТАЛОГ full_dir (для автопроверки backup_dir + sample_relative!):
+ssh sshuser@192.168.1.2 "mkdir -p ~/backups/full_dir"
 scp /tmp/bkp/full.tar.gz /tmp/bkp/full_manifest.txt sshuser@192.168.1.2:~/backups/
+ssh sshuser@192.168.1.2 "tar -xzpf ~/backups/full.tar.gz -C ~/backups/full_dir"
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [SERVER 1 192.168.1.1] 1. Изменение данных, цепочка инкрементов (inc1, inc2) и дифф. копия от той же полной
+# [SERVER 1 srv1 — 192.168.1.1] 1. Изменение данных, цепочка инкрементов (inc1, inc2) и дифф. копия
 nano /srv/important/report.txt
 # Дописать строку: Изменение 1 (понедельник)
 dd if=/dev/urandom of=/srv/important/day1.bin bs=1M count=2 status=none
@@ -2138,7 +2253,15 @@ cp /tmp/bkp/diff.snar /tmp/bkp/diff_run.snar
 tar -czpf /tmp/bkp/diff.tar.gz -g /tmp/bkp/diff_run.snar /srv/important
 scp /tmp/bkp/inc1.tar.gz /tmp/bkp/inc2.tar.gz /tmp/bkp/diff.tar.gz sshuser@192.168.1.2:~/backups/
 
-# [SERVER 2 192.168.1.2] 2. Сравнение объёма и состава, восстановление в отдельные каталоги и сверка
+# Восстановление со второго сервера на srv1 в ОТДЕЛЬНЫЙ каталог /tmp/restore_srv1 (совпадение SHA-256!):
+mkdir -p /tmp/restore_srv1 /tmp/from_srv2
+scp sshuser@192.168.1.2:~/backups/full.tar.gz sshuser@192.168.1.2:~/backups/diff.tar.gz /tmp/from_srv2/
+tar -xzpGf /tmp/from_srv2/full.tar.gz -C /tmp/restore_srv1
+tar -xzpGf /tmp/from_srv2/diff.tar.gz -C /tmp/restore_srv1
+sha256sum /srv/important/report.txt /tmp/restore_srv1/srv/important/report.txt
+
+# [SERVER 2 srv2 — 192.168.1.2] 2. Проверка каталога full_dir, сравнение объёмов и цепочек Inc vs Diff
+ls -la /home/sshuser/backups/full_dir/srv/important/
 ls -lh /home/sshuser/backups/*.tar.gz
 tar -tzf /home/sshuser/backups/full.tar.gz
 tar -tzf /home/sshuser/backups/inc2.tar.gz
@@ -2155,29 +2278,31 @@ tar -xzpGf /home/sshuser/backups/diff.tar.gz -C /tmp/restore_diff
 diff -rq /tmp/restore_inc /tmp/restore_diff
 cat /tmp/restore_diff/srv/important/report.txt
 EOF
-        echo "Защита: Инкрементальная копия содержит изменения после последней любой копии (минимальный объём, но нужна вся цепочка Full->Inc1->Inc2); дифференциальная — всё после Full (восстановление за 2 шага: Full + Diff)."
+        echo "Защита: На srv2 полная копия распакована в каталог /home/sshuser/backups/full_dir (sample_relative: srv/important/report.txt), а на srv1 контрольный файл восстановлен в /tmp/restore_srv1/srv/important/report.txt с идентичным SHA-256."
       fi
       ;;
 
     22)
       echo "--- ЗАДАНИЕ 22: Аварийное восстановление с 2-го узла и оценка RPO/RTO ---"
-      echo "Машины: 3 шт. (Debian 13) — App-server (192.168.1.1) + Backup-server (192.168.1.2) + Client (192.168.1.3)"
+      echo "Машины: 3 шт. (Debian 13) — srv1 (192.168.1.1) + srv2 (192.168.1.2) + client (192.168.1.3)"
       echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [BACKUP-SERVER 192.168.1.2] 1. Установка SSH и rsync (rsync обязателен на обоих узлах!)
+# [BACKUP-SERVER srv2 — 192.168.1.2] 1. Hostname srv2, SSH и rsync (rsync обязателен на обоих узлах!)
+hostnamectl set-hostname srv2
 apt update && apt install -y openssh-server rsync
 useradd -m -s /bin/bash sshuser
 passwd sshuser   # ввести пароль: Pass123!
 systemctl enable --now ssh
 
-# [APP-SERVER 192.168.1.1] 2. Развёртывание веб-приложения с БД MariaDB и фамилией студента
+# [APP-SERVER srv1 — 192.168.1.1] 2. Hostname srv1, веб-приложение PHP + MariaDB с реальной фамилией
+hostnamectl set-hostname srv1
 apt update && apt install -y apache2 libapache2-mod-php php php-mysql mariadb-server rsync openssh-client curl
 systemctl enable --now mariadb apache2
 
 mariadb
-# Внутри выполнить:
+# ВАЖНО: ОБЯЗАТЕЛЬНО укажите свою реальную фамилию (или задайте её через [p]):
 #   SET NAMES utf8mb4;
 #   CREATE DATABASE notesdb CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 #   CREATE USER 'notes'@'localhost' IDENTIFIED BY 'Notes123!';
@@ -2197,9 +2322,9 @@ nano /var/www/html/index.php
 #   }
 #   ?>
 systemctl restart apache2
-curl -s http://127.0.0.1/
+curl -s http://192.168.1.1/
 
-# [APP-SERVER 192.168.1.1] 3. Резервная копия приложения и БД на второй узел
+# [APP-SERVER srv1 — 192.168.1.1] 3. Резервная копия приложения и БД на srv2 (/home/sshuser/backups/app1)
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
 ssh-copy-id sshuser@192.168.1.2
 mkdir -p /tmp/bkp
@@ -2212,12 +2337,12 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [APP-SERVER 192.168.1.1] 1. Удаление приложения и данных (моделирование аварии)
+# [APP-SERVER srv1 — 192.168.1.1] 1. Удаление приложения и данных (моделирование аварии)
 rm -rf /var/www/html/index.php /tmp/bkp
 mariadb -e "DROP DATABASE notesdb;"
 systemctl reload apache2
 
-# [APP-SERVER 192.168.1.1] 2. Восстановление из копии со второго узла с замером RTO
+# [APP-SERVER srv1 — 192.168.1.1] 2. Восстановление из копии с srv2 с замером фактического RTO
 date
 mkdir -p /tmp/restore
 rsync -avz sshuser@192.168.1.2:~/backups/app1/ /tmp/restore/
@@ -2226,7 +2351,8 @@ mariadb < /tmp/restore/notesdb.sql
 systemctl restart apache2
 date
 
-# [КЛИЕНТ 192.168.1.3] 3. Проверка доступности приложения и сохранности записи с клиента
+# [КЛИЕНТ client — 192.168.1.3] 3. Hostname client и проверка сохранности записи по сети
+hostnamectl set-hostname client
 apt update && apt install -y curl
 curl -s http://192.168.1.1/
 EOF
@@ -2236,32 +2362,35 @@ EOF
 
     23)
       echo "--- ЗАДАНИЕ 23: Мониторинг (Prometheus + node_exporter), 2-й узел, алерт и нагрузка ---"
-      echo "Машины: 2 шт. (Debian 13) — Mon-server (192.168.1.1) + Target-node2 (192.168.1.2)"
-      echo "Схема: Mon-server(ens3) <-> Target-node2(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — srv (192.168.1.1) + client (192.168.1.2, второй узел + браузер)"
+      echo "Схема: srv(ens3) <-> client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [MON-SERVER 192.168.1.1] 1. Развёртывание Prometheus и node_exporter
+# [MON-SERVER srv — 192.168.1.1] 1. Hostname srv, развёртывание Prometheus и node_exporter
+hostnamectl set-hostname srv
 apt update && apt install -y prometheus prometheus-node-exporter stress-ng curl
 systemctl enable --now prometheus prometheus-node-exporter
 ss -tlnp | grep -E "9090|9100"
 
-# Открыть веб-интерфейс Prometheus в браузере: http://192.168.1.1:9090/graph
-# Вывести графики (вкладка Graph):
+# На клиенте открыть панель мониторинга (monitor_url): http://192.168.1.1:9090/graph
+# Вывести графики первого сервера (вкладка Graph):
 #   CPU:  100 - (avg by(instance)(rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100)
 #   RAM:  node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes * 100
 #   Disk: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} * 100
 
-# [TARGET-NODE2 192.168.1.2] 2. Подготовка агента мониторинга на втором узле
+# [TARGET-NODE2 client — 192.168.1.2] 2. Hostname client, агент мониторинга и проверка панели
+hostnamectl set-hostname client
 apt update && apt install -y prometheus-node-exporter stress-ng curl
 systemctl enable --now prometheus-node-exporter
 curl -s http://127.0.0.1:9100/metrics | head -n 10
+curl -sL http://192.168.1.1:9090/graph | head -n 5
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [MON-SERVER 192.168.1.1] 1. Правило порогового уведомления и подключение 2-го узла
+# [MON-SERVER srv — 192.168.1.1] 1. Правило порогового уведомления и подключение 2-го узла (.2:9100)
 nano /etc/prometheus/alerts.yml
 # Вписать:
 #   groups:
@@ -2293,66 +2422,83 @@ promtool check config /etc/prometheus/prometheus.yml
 promtool check rules /etc/prometheus/alerts.yml
 systemctl restart prometheus
 
-# [TARGET-NODE2 192.168.1.2] 2. Создание контролируемой нагрузки CPU на 150 секунд
+# [TARGET-NODE2 client — 192.168.1.2] 2. Создание контролируемой нагрузки CPU на 150 секунд
 stress-ng --cpu $(nproc) --timeout 150s --metrics-brief
 
-# [MON-SERVER 192.168.1.1] 3. Проверка срабатывания алерта и сохранение события/графика
+# [MON-SERVER srv — 192.168.1.1] 3. Проверка срабатывания алерта и сохранение события/графика
 curl -s http://127.0.0.1:9090/api/v1/targets | grep -E "192.168.1.2|health"
 curl -s http://127.0.0.1:9090/api/v1/alerts | tee ~/cpu_alert_event.json
-# В браузере сохранить скриншот графика пика на http://192.168.1.1:9090/graph и статуса FIRING на /alerts
+# На client в браузере показать график пика на http://192.168.1.1:9090/graph и статус FIRING на /alerts
 EOF
         echo "Защита: Выдержка for: 30s отсекает кратковременный всплеск (статус гаснет на стадии PENDING); переход в FIRING означает устойчивую перегрузку узла дольше порога времени."
       fi
       ;;
 
     24)
-      echo "--- ЗАДАНИЕ 24: Мониторинг трафика (tcpdump, iftop/nload) и разбор сбоя ---"
-      echo "Машины: 2 шт. (Debian 13) — Server (192.168.1.1/24) + Client (192.168.1.2/24)"
-      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "--- ЗАДАНИЕ 24: Мониторинг трафика (DNS/HTTP, tcpdump, iftop/nload) и разбор сбоя ---"
+      echo "Машины: 2 шт. (Debian 13) — srv (192.168.1.1/24) + client (192.168.1.2/24)"
+      echo "Схема: srv(ens3) <-> client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Установка двух типов сетевых утилит и веб-сервиса
-apt update && apt install -y tcpdump tshark iftop nload nginx dnsutils curl
-systemctl enable --now nginx
-# Наблюдение обеими утилитами (в двух вкладках/сессиях):
+# [СЕРВЕР srv — 192.168.1.1] 1. Hostname srv, учебные службы DNS (dnsmasq) + HTTP (nginx) и утилиты
+hostnamectl set-hostname srv
+apt update && apt install -y tcpdump tshark iftop nload nginx dnsmasq dnsutils curl
+rm -f /var/www/html/index.nginx-debian.html
+nano /var/www/html/index.html
+# Вписать: <h1>Traffic Lab — Студент И.И. 9САД-2.24</h1>
+
+nano /etc/dnsmasq.d/lab-dns.conf
+# Вписать учебную запись DNS (dns_name=web.lab.test -> 192.168.1.1):
+#   interface=ens3
+#   bind-interfaces
+#   address=/web.lab.test/192.168.1.1
+systemctl enable --now nginx dnsmasq
+systemctl restart nginx dnsmasq
+
+# [КЛИЕНТ client — 192.168.1.2] 2. Hostname client, два инструмента мониторинга и генерация DNS/HTTP
+hostnamectl set-hostname client
+apt update && apt install -y curl dnsutils tcpdump tshark iftop nload
+# Наблюдение двумя утилитами (на client или srv):
 #   1) Объём и скорость потока: iftop -i ens3 -n -P   (или nload ens3)
 #   2) Адреса, протоколы и порты: tcpdump -i ens3 -nn 'port 53 or port 80' -c 15
-
-# [КЛИЕНТ 192.168.1.2] 2. Генерация HTTP- и DNS-трафика
-apt update && apt install -y curl dnsutils
-for i in {1..5}; do dig @192.168.1.1 test.local +time=1 +tries=1 > /dev/null; curl -s http://192.168.1.1 > /dev/null; done
+dig @192.168.1.1 web.lab.test A +short
+for i in {1..5}; do dig @192.168.1.1 web.lab.test +time=1 +tries=1 > /dev/null; curl -s http://192.168.1.1 > /dev/null; done
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Остановка веб-службы и попакетная запись захвата (-U -c 4)
+# [СЕРВЕР srv — 192.168.1.1] 1. Остановка веб-службы (моделирование инцидента) и запись дампа
 systemctl stop nginx
-tcpdump -U -i ens3 -nn -w /tmp/incident.pcap 'host 192.168.1.2 and (port 80 or port 53)' -c 4 &
+tcpdump -U -i ens3 -nn -w /tmp/incident.pcap 'host 192.168.1.2 and port 80' -c 4 &
 
-# [КЛИЕНТ 192.168.1.2] 2. Две попытки подключения к недоступному веб-сервису
+# [КЛИЕНТ client — 192.168.1.2] 2. Попакетная запись захвата на КЛИЕНТЕ (/tmp/incident.pcap!) и тест сбоя
+tcpdump -U -i ens3 -nn -w /tmp/incident.pcap 'host 192.168.1.1 and port 80' -c 4 &
+sleep 1
 curl -v --max-time 3 http://192.168.1.1
 curl -v --max-time 3 http://192.168.1.1
-
-# [СЕРВЕР 192.168.1.1] 3. Фильтрация пакетов инцидента и сопоставление с журналом службы
+sleep 1
 tcpdump -r /tmp/incident.pcap -nn 'tcp[tcpflags] & (tcp-syn|tcp-rst) != 0'
 tshark -r /tmp/incident.pcap -Y "tcp.port == 80" -T fields -e frame.time -e ip.src -e ip.dst -e tcp.flags.str
+
+# [СЕРВЕР srv — 192.168.1.1] 3. Сопоставление пакетов с журналом nginx и штатный запуск веб-службы обратно
 journalctl -u nginx -n 15 --no-pager
 systemctl start nginx
 EOF
-        echo "Защита: Флаг -U сбрасывает пакеты в pcap без буферизации. При остановленном nginx ядро сервера на входящий TCP SYN мгновенно отвечает TCP RST, ACK, что по меткам времени совпадает с остановкой nginx в journalctl."
+        echo "Защита: Флаг -U сбрасывает пакеты в /tmp/incident.pcap без буферизации. При остановленном nginx ядро на TCP SYN отвечает TCP RST, ACK, что по времени совпадает с остановкой службы в journalctl -u nginx."
       fi
       ;;
 
     25)
       echo "--- ЗАДАНИЕ 25: SSH по ключам и защита от перебора через Fail2ban ---"
-      echo "Машины: 2 шт. (Debian 13) — Server (192.168.1.1) + Client (192.168.1.2)"
-      echo "Схема: Server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — srv (192.168.1.1) + client (192.168.1.2)"
+      echo "Схема: srv(ens3) <-> client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Настройка SSH и учётных записей
+# [СЕРВЕР srv — 192.168.1.1] 1. Hostname srv, настройка SSH и учётных записей
+hostnamectl set-hostname srv
 apt update && apt install -y openssh-server fail2ban
 useradd -m -s /bin/bash user1
 useradd -m -s /bin/bash testfail
@@ -2360,20 +2506,21 @@ passwd user1   # ввести пароль: Pass123!
 passwd testfail   # ввести пароль: Secret999!
 systemctl enable --now ssh
 
-# [КЛИЕНТ 192.168.1.2] 2. Успешный вход по ключу и серия неудачных попыток
+# [КЛИЕНТ client — 192.168.1.2] 2. Hostname client, успешный вход по ключу и неверная попытка входа
+hostnamectl set-hostname client
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
 ssh-copy-id user1@192.168.1.1
 ssh user1@192.168.1.1 "whoami"
 ssh -o PubkeyAuthentication=no testfail@192.168.1.1
 
-# [СЕРВЕР 192.168.1.1] 3. Поиск событий в журнале SSH
+# [СЕРВЕР srv — 192.168.1.1] 3. Поиск успешных и неуспешных событий в журнале SSH
 journalctl -u ssh -n 25 --no-pager
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР 192.168.1.1] 1. Настройка jail sshd в Fail2ban (systemd journal + nftables)
+# [СЕРВЕР srv — 192.168.1.1] 1. Настройка jail sshd в Fail2ban (systemd journal + nftables)
 nano /etc/fail2ban/jail.local
 # Вписать:
 #   [sshd]
@@ -2388,31 +2535,37 @@ systemctl enable --now fail2ban
 systemctl restart fail2ban
 fail2ban-client status sshd
 
-# [КЛИЕНТ 192.168.1.2] 2. Ввести неверный пароль 3-4 раза подряд
-ssh -o PubkeyAuthentication=no testfail@192.168.1.1
+# [КЛИЕНТ client — 192.168.1.2] 2. Тест бана с доп. IP .22 (основной IP .2 остаётся рабочим для проверки!)
+ip addr add 192.168.1.22/24 dev ens3
+# Ввести неверный пароль 3-4 раза подряд:
+ssh -b 192.168.1.22 -o PubkeyAuthentication=no testfail@192.168.1.1
+# Проверка: .22 заблокирован, а штатный вход по ключу с .2 продолжает работать!
+ssh -b 192.168.1.22 -o ConnectTimeout=3 user1@192.168.1.1
+ssh user1@192.168.1.1 "id"
 
-# [СЕРВЕР 192.168.1.1] 3. Подтверждение временной блокировки в Fail2ban, nftables и логах
+# [СЕРВЕР srv — 192.168.1.1] 3. Подтверждение блокировки в Fail2ban, nftables и журналах
 fail2ban-client status sshd
 nft list ruleset
 tail -n 25 /var/log/fail2ban.log
-# Снятие блокировки при необходимости: fail2ban-client set sshd unbanip 192.168.1.2
+journalctl -u fail2ban -n 20 --no-pager
 EOF
-        echo "Защита: В Debian 13 Fail2ban читает systemd-journald (backend = systemd) и после 3 ошибок за 10 мин добавляет IP клиента в набор @addr-set-sshd таблицы f2b-table (nftables) на 5 мин."
+        echo "Защита: Fail2ban читает systemd-journald (backend = systemd) и после 3 ошибок за 10 мин помещает IP .22 в набор @addr-set-sshd (nftables) на 5 мин (300 с), не блокируя штатный адрес клиента .2."
       fi
       ;;
 
     26)
-      echo "--- ЗАДАНИЕ 26: Синхронизация времени chrony (сервер, клиент, allow и обрыв) ---"
-      echo "Машины: 2 шт. (Debian 13) — NTP-server (192.168.1.1/24) + Client (192.168.1.2/24)"
-      echo "Схема: NTP-server(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "--- ЗАДАНИЕ 26: Синхронизация времени chrony (сервер, клиент, accheck и обрыв) ---"
+      echo "Машины: 2 шт. (Debian 13) — srv (192.168.1.1/24) + client (192.168.1.2/24)"
+      echo "Схема: srv(ens3) <-> client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [NTP-SERVER 192.168.1.1] 1. Настройка локального источника времени chrony
+# [NTP-SERVER srv — 192.168.1.1] 1. Hostname srv и настройка локального источника времени chrony
+hostnamectl set-hostname srv
 apt update && apt install -y chrony
 cp /etc/chrony/chrony.conf /etc/chrony/chrony.conf.bak
 nano /etc/chrony/chrony.conf
-# Вписать в файл:
+# Заменить содержимое файла на:
 #   local stratum 10
 #   allow 192.168.1.0/24
 #   driftfile /var/lib/chrony/chrony.drift
@@ -2421,50 +2574,64 @@ nano /etc/chrony/chrony.conf
 systemctl enable --now chrony && systemctl restart chrony
 ss -ulnp | grep 123
 
-# [КЛИЕНТ 192.168.1.2] 2. Настройка клиента chrony и фиксация смещения (offset)
+# [КЛИЕНТ client — 192.168.1.2] 2. Hostname client, синхронизация с 192.168.1.1 (^* + Normal) и смещение
+hostnamectl set-hostname client
 apt update && apt install -y chrony
+cp /etc/chrony/chrony.conf /etc/chrony/chrony.conf.bak
 nano /etc/chrony/chrony.conf
-# Вписать в файл:
+# Заменить содержимое файла на (без внешних pool, чтобы эталоном был строго 192.168.1.1!):
 #   server 192.168.1.1 iburst
 #   driftfile /var/lib/chrony/chrony.drift
 #   makestep 1.0 3
 #   logdir /var/log/chrony
 systemctl enable --now chrony && systemctl restart chrony
 sleep 5
-chronyc sources -v
-chronyc tracking
+chronyc -n sources
+chronyc -n tracking
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [NTP-SERVER 192.168.1.1] 1. Проверка ограничения allow, списка клиентов и моделирование обрыва
+# [NTP-SERVER srv — 192.168.1.1] 1. Проверка разделения доступа (208 allowed / 209 denied) и обрыв
+chronyc -n accheck 192.168.1.2
+chronyc -n accheck 192.168.2.10
 chronyc clients
 systemctl stop chrony
 
-# [КЛИЕНТ 192.168.1.2] 2. Состояние синхронизации и журналы при недоступном источнике
+# [КЛИЕНТ client — 192.168.1.2] 2. Фиксация состояния и журналов при потере источника (Reach=0, ^?)
 chronyc burst 4/4
 sleep 4
-chronyc sources -v
-chronyc tracking
+chronyc -n sources | tee ~/chrony_outage.txt
+chronyc -n tracking
 journalctl -u chrony -n 30 --no-pager
 timedatectl status
 
-# [NTP-SERVER 192.168.1.1] 3. Восстановление службы времени
+# [NTP-SERVER srv — 192.168.1.1] 3. Восстановление службы времени на сервере
 systemctl start chrony
+
+# [КЛИЕНТ client — 192.168.1.2] 4. Обязательный возврат клиента в синхронизацию (^* и Leap status: Normal!)
+chronyc burst 4/4
+sleep 4
+chronyc -n sources
+chronyc -n tracking
 EOF
-        echo "Защита: Директива allow ограничивает доступ к UDP/123 подсетью лаборатории. В chronyc sources ^* означает рабочий эталон, а при обрыве связи регистр Reach падает до 0 (^?) и часы удерживаются по chrony.drift."
+        echo "Защита: chronyc -n accheck подтверждает 208 Access allowed для 192.168.1.2 и 209 Access denied для 192.168.2.10. В финале клиент возвращён в состояние ^* и Leap status: Normal."
       fi
       ;;
 
     27)
       echo "--- ЗАДАНИЕ 27: Периодический отчёт о веб-службе и автовосстановление ---"
-      echo "Машины: 1 шт. (Debian 13) — Web-server"
-      echo "Схема: Web-server(ens3) -> NAT/Cloud (для apt install nginx)"
+      echo "Машины: 1 шт. (Debian 13) — srv"
+      echo "Схема: srv(ens3) -> NAT/Cloud (для apt install nginx)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-apt update && apt install -y nginx
+hostnamectl set-hostname srv
+apt update && apt install -y nginx curl
+rm -f /var/www/html/index.nginx-debian.html
+nano /var/www/html/index.html
+# Вписать: <h1>Web Watchdog — Студент И.И. 9САД-2.24</h1>
 systemctl enable --now nginx
 
 nano /usr/local/bin/check_web.sh
@@ -2514,7 +2681,7 @@ nano /etc/systemd/system/web-check.timer
 
 systemctl daemon-reload
 systemctl enable --now web-check.timer
-/usr/local/bin/check_web.sh
+/usr/local/bin/check_web.sh && sleep 2 && /usr/local/bin/check_web.sh
 systemctl list-timers --all | grep web-check
 cat /var/log/web_status.log
 EOF
@@ -2522,23 +2689,25 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# Моделирование отказа веб-службы и проверка автоматического запуска по таймеру:
+# Моделирование отказа веб-службы и проверка автозапуска по таймеру:
+# Параметры для автопроверки: status_report=/var/log/web_status.log, timer=web-check.timer, job=check_web.sh
 systemctl stop nginx
 systemctl is-active nginx
 sleep 65
 systemctl is-active nginx
+curl -s http://127.0.0.1/
 cat /var/log/web_status.log
 journalctl -u web-check.service -n 20 --no-pager
 journalctl -t web-watchdog -n 20 --no-pager
 EOF
-        echo "Защита: systemd timer каждую минуту запускает oneshot-юнит web-check.service, который обновляет файл отчёта, поднимает упавший nginx и фиксирует события в системном журнале journald."
+        echo "Защита: systemd timer (OnUnitActiveSec=1min) каждую минуту запускает oneshot-юнит web-check.service (ExecStart=/usr/local/bin/check_web.sh), обновляет /var/log/web_status.log и поднимает упавший nginx с записью в journald."
       fi
       ;;
 
     28)
       echo "--- ЗАДАНИЕ 28: Туннели GRE и IP-in-IP (MTU, overhead, tcpdump) ---"
-      echo "Машины: 2 шт. (Debian 13) — Node1 (172.16.0.1/30) + Node2 (172.16.0.2/30)"
-      echo "Схема: Node1(ens3) <-> Node2(ens3) напрямую (транспортная сеть 172.16.0.0/30); для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Машины: 2 шт. (Debian 13) — rtr1 (172.16.0.1/30) + rtr2 (172.16.0.2/30)"
+      echo "Схема: rtr1(ens3) <-> rtr2(ens3) напрямую (транспортная сеть 172.16.0.0/30); для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -2547,61 +2716,65 @@ apt update && apt install -y iproute2 tcpdump
 modprobe ip_gre
 modprobe ipip
 
-# [NODE 1] 2. Транспортный IP 172.16.0.1/30 и подъём туннеля GRE
+# [NODE 1 rtr1] 2. Hostname rtr1 (!), транспортный IP 172.16.0.1/30 и подъём туннеля GRE
+hostnamectl set-hostname rtr1
 ip addr add 172.16.0.1/30 dev ens3
 ip link set ens3 up
 ip tunnel add gre1 mode gre local 172.16.0.1 remote 172.16.0.2 ttl 64
 ip addr add 10.10.10.1/30 dev gre1
 ip link set gre1 up
 
-# [NODE 2] 3. Транспортный IP 172.16.0.2/30, подъём GRE и тест связности
+# [NODE 2 rtr2] 3. Hostname rtr2, транспортный IP 172.16.0.2/30 и подъём GRE
+hostnamectl set-hostname rtr2
 ip addr add 172.16.0.2/30 dev ens3
 ip link set ens3 up
 ip tunnel add gre1 mode gre local 172.16.0.2 remote 172.16.0.1 ttl 64
 ip addr add 10.10.10.2/30 dev gre1
 ip link set gre1 up
-ip -d link show gre1 && ip addr show gre1
-ping -c 4 10.10.10.1
+
+# [NODE 1 rtr1] 4. Проверка маршрута и связности через GRE (gre_test_ip=10.10.10.2)
+ip -d link show gre1 && ip route get 10.10.10.2
+ping -c 4 10.10.10.2
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [NODE 1] 1. Туннель IP-in-IP поверх той же транспортной сети
+# [NODE 1 rtr1] 1. Туннель IP-in-IP параллельно с GRE (ОБА туннеля остаются UP!)
 ip tunnel add ipip1 mode ipip local 172.16.0.1 remote 172.16.0.2 ttl 64
 ip addr add 10.20.20.1/30 dev ipip1
 ip link set ipip1 up
 
-# [NODE 2] 2. Туннель IP-in-IP и сравнение MTU без фрагментации (-M do)
+# [NODE 2 rtr2] 2. Зеркальный туннель IP-in-IP
 ip tunnel add ipip1 mode ipip local 172.16.0.2 remote 172.16.0.1 ttl 64
 ip addr add 10.20.20.2/30 dev ipip1
 ip link set ipip1 up
 
+# [NODE 1 rtr1] 3. Сверка маршрутов (ipip_test_ip=10.20.20.2), MTU (-M do) и захват proto 47 vs proto 4
 ip link show gre1 | grep mtu
 ip link show ipip1 | grep mtu
-ping -M do -s 1448 -c 2 10.10.10.1
-ping -M do -s 1452 -c 2 10.20.20.1
-
-# [NODE 1] 3. Сравнение протоколов в захвате трафика (GRE proto 47 vs IPIP proto 4)
+ip route get 10.20.20.2
+ping -M do -s 1448 -c 2 10.10.10.2
+ping -M do -s 1452 -c 2 10.20.20.2
 tcpdump -i ens3 -n -v 'proto 47 or proto 4' -c 8
 EOF
-        echo "Защита: IP-in-IP (proto 4) экономичнее (overhead 20 байт, MTU 1480), но передаёт только IPv4 unicast. GRE (proto 47) имеет overhead 24 байта (MTU 1476), но поддерживает IPv6 и multicast (OSPF), поэтому универсальнее."
+        echo "Защита: IP-in-IP (proto 4) экономичнее (overhead 20 байт, MTU 1480), но передаёт только IPv4 unicast. GRE (proto 47) имеет overhead 24 байта (MTU 1476), но поддерживает IPv6 и multicast (OSPF)."
       fi
       ;;
 
     29)
-      echo "--- ЗАДАНИЕ 29: Samba AD (college.test), OU students, SSSD и шара ---"
-      echo "Машины: 2 шт. (Debian 13) — DC dc1.college.test (192.168.1.1/24) + Client cli1 (192.168.1.2/24)"
+      echo "--- ЗАДАНИЕ 29: Samba AD (college.test), OU students, displayName, SSSD и шара ---"
+      echo "Машины: 2 шт. (Debian 13) — DC srv.college.test (192.168.1.1/24) + Client client.college.test (192.168.1.2/24)"
       echo "Схема: DC(ens3) <-> Client(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [DC 192.168.1.1] 1. Провижининг контроллера домена COLLEGE.TEST, OU, группы и учёток
-hostnamectl set-hostname dc1.college.test
+# [DC srv.college.test — 192.168.1.1] 1. Hostname srv.college.test (!), домен COLLEGE.TEST, OU=students и учётки
+hostnamectl set-hostname srv.college.test
 nano /etc/hosts
 # Вписать в файл:
 #   127.0.0.1 localhost
-#   192.168.1.1 dc1.college.test dc1
+#   192.168.1.1 srv.college.test srv
 
 DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba samba-ad-dc samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
 systemctl stop smbd nmbd winbind
@@ -2619,12 +2792,15 @@ nano /etc/resolv.conf
 
 samba-tool ou create "OU=students"
 samba-tool group add lab_9sad224 --groupou="OU=students"
-samba-tool user create student1 'StudPass123!' --userou="OU=students" --surname="Студент И.И. 9САД-2.24" --description="Студент И.И. 9САД-2.24"
+# ВАЖНО: ОБЯЗАТЕЛЬНО укажите свою реальную фамилию И оставьте ровно "9САД-2.24" (--given-name + --surname формируют displayName!):
+samba-tool user create student1 'StudPass123!' --userou="OU=students" --given-name="Студент И.И. 9САД-2.24" --surname="9САД-2.24" --description="Студент И.И. 9САД-2.24"
 samba-tool user create outsider1 'OutPass123!' --userou="OU=students"
 samba-tool group addmembers lab_9sad224 student1
+samba-tool ou list
+samba-tool user show student1 | grep -iE '^(sAMAccountName|displayName)'
 
-# [КЛИЕНТ 192.168.1.2] 2. Имя узла, установка пакетов (до смены DNS!) и проверка разрешения домена и SRV
-hostnamectl set-hostname cli1.college.test
+# [КЛИЕНТ client.college.test — 192.168.1.2] 2. Hostname client.college.test, пакеты (до смены DNS!) и SRV
+hostnamectl set-hostname client.college.test
 DEBIAN_FRONTEND=noninteractive apt update && apt install -y dnsutils realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
 nano /etc/resolv.conf
 # Вписать:
@@ -2632,14 +2808,14 @@ nano /etc/resolv.conf
 #   nameserver 192.168.1.1
 
 dig college.test A +short
-dig SRV _ldap._tcp.college.test +short
-dig SRV _kerberos._udp.college.test +short
+dig SRV _ldap._tcp.dc._msdcs.college.test +short
+dig SRV _kerberos._tcp.college.test +short
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [DC 192.168.1.1] 1. Общий ресурс Samba с правами ФС для доменной группы lab_9sad224
+# [DC srv.college.test — 192.168.1.1] 1. Общий ресурс Samba с правами ФС для доменной группы lab_9sad224
 mkdir -p /srv/lab_9sad224
 GID=$(wbinfo --group-info='COLLEGE\lab_9sad224' | cut -d: -f3)
 chgrp "$GID" /srv/lab_9sad224
@@ -2656,41 +2832,41 @@ nano /etc/samba/smb.conf
 #       directory mask = 0770
 systemctl restart samba-ad-dc
 
-# [КЛИЕНТ 192.168.1.2] 2. Ввод в домен через SSSD, вход пользователем и проверка доступа к шаре
-nano /etc/resolv.conf
-# Убедиться, что указан DNS домена:
-#   search college.test
-#   nameserver 192.168.1.1
+# [КЛИЕНТ client.college.test — 192.168.1.2] 2. Ввод в домен, выдача через getent -s sss и проверка шары
 nano /etc/chrony/chrony.conf
 # Добавить строку: server 192.168.1.1 iburst
 systemctl restart chrony
 
 realm discover college.test
 realm join --user=Administrator college.test   # ввести пароль: AdminPass123!
+sed -i 's/use_fully_qualified_names = True/use_fully_qualified_names = False/' /etc/sssd/sssd.conf
+sss_cache -E && systemctl restart sssd
 pam-auth-update --enable mkhomedir
 
-id student1@college.test
-su - student1@college.test -c "whoami && pwd"
-smbclient //dc1.college.test/lab_9sad224 -U 'COLLEGE\student1%StudPass123!' -c "ls"
-smbclient //dc1.college.test/lab_9sad224 -U 'COLLEGE\outsider1%OutPass123!' -c "ls"
+getent -s sss passwd student1
+id student1
+su - student1 -c "whoami && pwd"
+smbclient //srv.college.test/lab_9sad224 -U 'COLLEGE\student1%StudPass123!' -c "ls"
+smbclient //srv.college.test/lab_9sad224 -U 'COLLEGE\outsider1%OutPass123!' -c "ls"
 journalctl -u sssd -n 20 --no-pager
 
-# [DC 192.168.1.1] 3. Изучение журналов аутентификации и Samba
+# [DC srv.college.test — 192.168.1.1] 3. Изучение журналов аутентификации и Samba
 journalctl -u samba-ad-dc -n 25 --no-pager
 ls -la /var/log/samba/
 EOF
-        echo "Защита: SSSD использует DNS SRV + Kerberos + LDAP. Доступ к шаре проверяется дважды: на уровне SMB (valid users) и на уровне POSIX-группы каталога (chgrp через wbinfo)."
+        echo "Защита: В Samba AD пара --given-name + --surname формирует displayName с фамилией и 9САД-2.24. Клиент находит DC через SRV (_ldap._tcp.dc._msdcs и _kerberos._tcp) и разрешает учётки через getent -s sss."
       fi
       ;;
 
     30)
-      echo "--- ЗАДАНИЕ 30: Веб-служба, обновление через Ansible, журнал APT и откат ---"
-      echo "Машины: 2 шт. (Debian 13) — Control (192.168.1.1/24) + Web-server (192.168.1.2/24)"
-      echo "Схема: Control(ens3) <-> Web-server(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
+      echo "--- ЗАДАНИЕ 30: Веб-служба, обновление через Ansible, dpkg upgrade и откат ---"
+      echo "Машины: 2 шт. (Debian 13) — control (192.168.1.1/24) + srv (192.168.1.2/24)"
+      echo "Схема: control(ens3) <-> srv(ens3) в сети 192.168.1.0/24; для apt — 2-й интерфейс в NAT/Cloud"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [WEB-SERVER 192.168.1.2] 1. Веб-служба со страницей студента, версия пакета и sshuser
+# [WEB-SERVER srv — 192.168.1.2] 1. Hostname srv, страница с реальной фамилией, версия пакета и sshuser
+hostnamectl set-hostname srv
 apt update && apt install -y nginx openssh-server sudo
 useradd -m -s /bin/bash sshuser
 passwd sshuser   # ввести пароль: Pass123!
@@ -2700,13 +2876,16 @@ nano /etc/sudoers.d/sshuser
 #   sshuser ALL=(ALL:ALL) NOPASSWD: ALL
 chmod 440 /etc/sudoers.d/sshuser
 
+rm -f /var/www/html/index.nginx-debian.html
 nano /var/www/html/index.html
-# Вписать: <h1>Веб-сервер — Студент И.И. 9САД-2.24</h1>
+# ВАЖНО: ОБЯЗАТЕЛЬНО укажите свою реальную фамилию (или задайте её через [p]):
+#   <h1>Веб-сервер — Студент И.И. 9САД-2.24</h1>
 systemctl enable --now nginx ssh
 dpkg -l nginx > ~/nginx_version_before.txt
 cat ~/nginx_version_before.txt
 
-# [CONTROL 192.168.1.1] 2. Проверка сайта с клиента и настройка SSH-ключей для Ansible
+# [CONTROL control — 192.168.1.1] 2. Hostname control, проверка сайта и настройка SSH-ключей для Ansible
+hostnamectl set-hostname control
 apt update && apt install -y ansible openssh-client curl
 curl -s http://192.168.1.2
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
@@ -2716,7 +2895,7 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [CONTROL 192.168.1.1] 1. Обновление пакетов через Ansible и автопроверка HTTP 200
+# [CONTROL control — 192.168.1.1] 1. Playbook реального обновления пакетов (upgrade: safe) и проверка HTTP 200
 mkdir -p ~/ansible-upd && cd ~/ansible-upd
 nano ansible.cfg
 # Вписать в файл:
@@ -2727,11 +2906,11 @@ nano ansible.cfg
 nano inventory.ini
 # Вписать в файл:
 #   [webservers]
-#   web1 ansible_host=192.168.1.2 ansible_user=sshuser
+#   srv ansible_host=192.168.1.2 ansible_user=sshuser
 ansible webservers -m ping
 
 nano update_web.yml
-# Вписать в файл (заморозка grub-pc защищает конвертированные ВМ PNETLab от сбоя postinst):
+# Вписать в файл (grub-pc hold защищает ВМ PNETLab, а upgrade: safe гарантирует записи upgrade в dpkg.log!):
 #   ---
 #   - name: Update packages and verify web service
 #     hosts: webservers
@@ -2742,14 +2921,18 @@ nano update_web.yml
 #           name: grub-pc
 #           selection: hold
 #
-#       - name: Update apt cache and upgrade web stack packages
+#       - name: Safe upgrade of installed Debian packages
+#         ansible.builtin.apt:
+#           upgrade: safe
+#           update_cache: true
+#
+#       - name: Ensure web stack packages are at latest version
 #         ansible.builtin.apt:
 #           name:
 #             - nginx
 #             - openssl
 #             - curl
 #           state: latest
-#           update_cache: true
 #
 #       - name: Ensure nginx is running
 #         ansible.builtin.service:
@@ -2762,15 +2945,17 @@ nano update_web.yml
 #           url: http://127.0.0.1/
 #           status_code: 200
 
-ansible-playbook update_web.yml
+ansible-playbook update_web.yml | tee ~/ansible_upgrade.txt
 curl -s http://192.168.1.2
 
-# [WEB-SERVER 192.168.1.2] 2. Изучение журналов пакетного менеджера APT и dpkg
-dpkg -l nginx openssl
+# [WEB-SERVER srv — 192.168.1.2] 2. Контроль реальной строки upgrade в /var/log/dpkg.log и истории APT
+grep ' upgrade ' /var/log/dpkg.log | tail -n 15
+# (Если ВМ уже была полностью обновлена заранее и строк upgrade нет: на srv посмотреть старую версию в
+#  apt-cache madison curl openssl nginx, откатить 1 пакет apt install -y --allow-downgrades <пакет>=<старая_версия>
+#  и повторно запустить ansible-playbook update_web.yml на control!)
 tail -n 30 /var/log/apt/history.log
-tail -n 30 /var/log/dpkg.log
 EOF
-        echo "Защита: Порядок отката при сбое: 1) посмотреть прежнюю версию в /var/log/apt/history.log; 2) проверить доступность в apt-cache policy <пакет>; 3) откатить apt install <пакет>=<версия> --allow-downgrades; 4) перезапустить nginx и проверить HTTP 200."
+        echo "Защита: В /var/log/dpkg.log фиксируется переход upgrade <пакет> <старая> <новая>. План отката: 1) узнать прежнюю версию в /var/log/apt/history.log; 2) проверить apt-cache policy; 3) apt install <пакет>=<версия> --allow-downgrades; 4) рестарт nginx и тест HTTP 200."
       fi
       ;;
 
@@ -3094,7 +3279,7 @@ EOF
 
 • Samba AD DC: централизованно хранит доменные учётные записи, группы, политики и управляет доступом в домене (совместим с Windows Active Directory).
 • Взаимодействие служб:
-  1) клиент через DNS (SRV-записи _kerberos._tcp, _ldap._tcp) находит контроллер домена;
+  1) клиент через DNS (SRV-записи _ldap._tcp.dc._msdcs.<домен>:389 и _kerberos._tcp.<домен>:88) находит DC;
   2) через Kerberos (UDP/TCP 88) проходит аутентификацию и получает билет TGT и сервисные тикеты (нужно точное время!);
   3) через LDAP (389/636) читает атрибуты пользователя, членство в группах и права доступа к ресурсам.
 EOF
@@ -3121,14 +3306,17 @@ _comp_util_verify() {
   local ok_cnt=0
   local fail_cnt=0
   local out=""
-  local host_cur ip_cur
+  local host_cur host_short ip_cur
+  local v_tmp v_tmp2 v_cnt v_fk v_c1 v_c2 v_use v_soft v_hard v_id
 
   host_cur=$(hostname 2>/dev/null || echo "unknown")
+  host_short="${host_cur%%.*}"
+  host_short="${host_short,,}"
   ip_cur=$(ip -o -4 addr show dev "$_comp_cfg_if" 2>/dev/null | awk '{print $4}' | head -n1)
   [[ -z "$ip_cur" ]] && ip_cur="нет IP"
 
-  out+="--- САМОПРОВЕРКА КОМПЛЕКСА #${raw_num} ---"$'\n'
-  out+="Машина: ${host_cur} | LAN (${_comp_cfg_if}): ${ip_cur} | Роль: $(_comp_util_role_lbl)"$'\n'
+  out+="--- САМОПРОВЕРКА КОМПЛЕКСА #${raw_num} (зеркало proverka_biletov.py v1.2) ---"$'\n'
+  out+="Машина: ${host_cur} (роль hostname: ${host_short}) | LAN (${_comp_cfg_if}): ${ip_cur}"$'\n'
   out+=""$'\n'
 
   # Вспомогательная локальная логика через массивы результатов
@@ -3148,130 +3336,217 @@ _comp_util_verify() {
 
   case "$num" in
     1)
-      if [[ "$ip_cur" == 192.168.1.* ]]; then _v_put OK "Статический IP на $_comp_cfg_if: $ip_cur"; else _v_put FAIL "На $_comp_cfg_if не назначен 192.168.1.x ($ip_cur)"; fi
-      if [[ "$host_cur" == "srv1" || "$host_cur" == "cli1" ]]; then _v_put OK "Имя узла настроено: $host_cur"; else _v_put INFO "Текущий hostname: $host_cur (ожидался srv1 или cli1)"; fi
+      if [[ "$host_short" =~ ^(srv|srv1|server|client|pc|pc1)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Hostname '$host_cur' не распознаётся detect_role (задайте srv или client)"; fi
+      if [[ "$ip_cur" == 192.168.1.* ]] && grep -Eq "^[[:space:]]*iface[[:space:]]+${_comp_cfg_if}[[:space:]]+inet[[:space:]]+static" /etc/network/interfaces 2>/dev/null; then
+        _v_put OK "Постоянный статический IP в /etc/network/interfaces: $ip_cur"
+      else
+        _v_put FAIL "Проверьте постоянный static IP 192.168.1.x для $_comp_cfg_if в /etc/network/interfaces ($ip_cur)"
+      fi
       if systemctl is-active --quiet ssh 2>/dev/null; then
         _v_put OK "Служба ssh.service активна (сервер)"
-        if id student >/dev/null 2>&1; then _v_put OK "Пользователь student создан"; else _v_put FAIL "Пользователь student не найден"; fi
-        if [[ -s /home/student/.ssh/authorized_keys ]]; then _v_put OK "Ключ в /home/student/.ssh/authorized_keys присутствует"; else _v_put FAIL "Нет ключа в /home/student/.ssh/authorized_keys"; fi
-        if sshd -T 2>/dev/null | grep -q '^passwordauthentication no'; then
-          _v_put OK "Парольный вход по SSH отключён (PasswordAuthentication no)"
+        if id student >/dev/null 2>&1 && [[ -s /home/student/.ssh/authorized_keys ]]; then _v_put OK "Пользователь student и authorized_keys готовы"; else _v_put FAIL "Проверьте пользователя student и /home/student/.ssh/authorized_keys"; fi
+        v_tmp=$(sshd -T 2>/dev/null || true)
+        if echo "$v_tmp" | grep -q '^pubkeyauthentication yes' && echo "$v_tmp" | grep -Eq '^permitrootlogin (no|prohibit-password|without-password)' && echo "$v_tmp" | grep -q '^passwordauthentication no'; then
+          _v_put OK "sshd -T: PubkeyAuthentication=yes, парольный вход и root по паролю закрыты"
         else
-          _v_put FAIL "Парольный вход SSH всё ещё разрешён (проверьте 00-hardening.conf)"
+          _v_put FAIL "sshd -T не подтвердил ключи и запрет паролей (проверьте 00-hardening.conf)"
         fi
+        if journalctl -u ssh -n 80 --no-pager 2>/dev/null | grep -q 'Accepted publickey'; then _v_put OK "В журнале SSH зафиксирован вход по ключу (Accepted publickey)"; else _v_put INFO "В журнале SSH пока нет записи Accepted publickey"; fi
       else
         if [[ -s "$HOME/.ssh/id_ed25519" ]]; then _v_put OK "Клиентский ключ ~/.ssh/id_ed25519 создан"; else _v_put FAIL "Нет ни активного sshd, ни клиентского ключа ~/.ssh/id_ed25519"; fi
-        if ping -c 1 -W 1 192.168.1.1 >/dev/null 2>&1; then _v_put OK "Сервер 192.168.1.1 пингуется"; else _v_put FAIL "Нет ответа ping от 192.168.1.1"; fi
+        if ping -c 1 -W 1 192.168.1.1 >/dev/null 2>&1; then _v_put OK "Сервер 192.168.1.1 отвечает на ICMP"; else _v_put FAIL "Нет ответа ping от 192.168.1.1"; fi
       fi
       ;;
 
     2)
+      if [[ "$host_short" =~ ^(srv|srv1|server|client|pc|pc1)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv или client (сейчас: $host_cur)"; fi
       if systemctl is-active --quiet named 2>/dev/null; then
         _v_put OK "Служба BIND9 (named) активна"
-        if named-checkconf >/dev/null 2>&1; then _v_put OK "Синтаксис named.conf корректен (named-checkconf)"; else _v_put FAIL "Ошибка в named-checkconf"; fi
-        if named-checkzone lab.test /etc/bind/db.lab.test >/dev/null 2>&1; then _v_put OK "Прямая зона lab.test валидна"; else _v_put FAIL "Ошибка прямой зоны /etc/bind/db.lab.test"; fi
-        if named-checkzone 1.168.192.in-addr.arpa /etc/bind/db.192.168.1 >/dev/null 2>&1; then _v_put OK "Обратная зона PTR валидна"; else _v_put FAIL "Ошибка обратной зоны /etc/bind/db.192.168.1"; fi
-      else
-        _v_put INFO "named не запущен локально (режим проверки клиента)"
+        if named-checkconf >/dev/null 2>&1 && named-checkzone lab.test /etc/bind/db.lab.test >/dev/null 2>&1 && named-checkzone 1.168.192.in-addr.arpa /etc/bind/db.192.168.1 >/dev/null 2>&1; then
+          _v_put OK "Конфигурация named и обе зоны (прямая + PTR) валидны"
+        else
+          _v_put FAIL "Ошибка в named-checkconf или named-checkzone"
+        fi
       fi
       if command -v dig >/dev/null 2>&1; then
-        if [[ "$(dig +time=1 +tries=1 @192.168.1.1 web.lab.test A +short 2>/dev/null)" == "192.168.1.11" ]]; then _v_put OK "A-запись web.lab.test -> 192.168.1.11 разрешается"; else _v_put FAIL "web.lab.test не разрешается через 192.168.1.1"; fi
-        if [[ "$(dig +time=1 +tries=1 @192.168.1.1 -x 192.168.1.11 +short 2>/dev/null)" == "web.lab.test." ]]; then _v_put OK "PTR-запись 192.168.1.11 -> web.lab.test. разрешается"; else _v_put FAIL "PTR 192.168.1.11 не разрешается"; fi
+        if dig +time=1 +tries=1 +norecurse @192.168.1.1 lab.test SOA 2>/dev/null | grep -q 'flags:.* aa'; then _v_put OK "DNS 192.168.1.1 авторитетен (AA=1) для зоны lab.test"; else _v_put FAIL "Нет авторитетного ответа SOA (AA=1) от 192.168.1.1"; fi
+        if [[ "$(dig +time=1 +tries=1 @192.168.1.1 web.lab.test A +short 2>/dev/null)" == "192.168.1.11" && "$(dig +time=1 +tries=1 @192.168.1.1 files.lab.test A +short 2>/dev/null)" == "192.168.1.12" ]]; then
+          _v_put OK "Прямые A-записи web.lab.test (.11) и files.lab.test (.12) отвечают"
+        else
+          _v_put FAIL "Не разрешаются A-записи web.lab.test / files.lab.test"
+        fi
+        if [[ "$(dig +time=1 +tries=1 @192.168.1.1 www.lab.test CNAME +short 2>/dev/null)" == "web.lab.test." ]]; then _v_put OK "CNAME www.lab.test -> web.lab.test. корректен"; else _v_put FAIL "CNAME www.lab.test не найден"; fi
+        if [[ "$(dig +time=1 +tries=1 +norecurse @192.168.1.1 -x 192.168.1.11 +short 2>/dev/null)" == "web.lab.test." && "$(dig +time=1 +tries=1 +norecurse @192.168.1.1 -x 192.168.1.12 +short 2>/dev/null)" == "files.lab.test." ]]; then
+          _v_put OK "Авторитетные PTR для .11 и .12 отвечают корректно"
+        else
+          _v_put FAIL "PTR для 192.168.1.11 / 192.168.1.12 не разрешаются"
+        fi
+        if getent hosts web.lab.test 2>/dev/null | grep -q '192.168.1.11'; then _v_put OK "Системный резолвер разрешает web.lab.test (/etc/resolv.conf)"; else _v_put INFO "Проверьте nameserver 192.168.1.1 в /etc/resolv.conf на клиенте"; fi
       else
         _v_put FAIL "Утилита dig (dnsutils) не установлена"
       fi
       ;;
 
     3)
+      if [[ "$host_short" =~ ^(srv|srv1|server|client|pc|pc1)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv или client (не dhcp-srv! сейчас: $host_cur)"; fi
       if systemctl is-active --quiet dnsmasq 2>/dev/null; then
         _v_put OK "Служба dnsmasq активна (DHCP-сервер)"
-        if dnsmasq --test >/dev/null 2>&1; then _v_put OK "Синтаксис /etc/dnsmasq.conf корректен"; else _v_put FAIL "Ошибка dnsmasq --test"; fi
+        if ss -H -u -l -n 'sport = :67' 2>/dev/null | grep -q ':67'; then _v_put OK "Порт DHCP UDP/67 прослушивается"; else _v_put FAIL "Локальный UDP/67 не слушается"; fi
         if grep -q '^dhcp-range=' /etc/dnsmasq.conf 2>/dev/null; then _v_put OK "Пул dhcp-range задан"; else _v_put FAIL "Не найден dhcp-range в /etc/dnsmasq.conf"; fi
-        if grep -q '^dhcp-host=.*192\.168\.1\.50' /etc/dnsmasq.conf 2>/dev/null; then _v_put OK "Резервирование dhcp-host (.50) настроено"; else _v_put FAIL "Не найдено резервирование .50 в /etc/dnsmasq.conf"; fi
-        if [[ -s /var/lib/misc/dnsmasq.leases ]]; then _v_put OK "Таблица аренд dnsmasq.leases не пуста"; else _v_put INFO "В dnsmasq.leases пока нет активных аренд"; fi
+        if grep -q '^dhcp-host=.*192\.168\.1\.50' /etc/dnsmasq.conf 2>/dev/null; then
+          if grep -q '^dhcp-host=.*infinite' /etc/dnsmasq.conf 2>/dev/null; then
+            _v_put FAIL "В dhcp-host указан infinite — замените на 12h, иначе пропадёт флаг dynamic на клиенте!"
+          else
+            _v_put OK "Резервирование dhcp-host (.50) настроено с конечным сроком аренды"
+          fi
+        else
+          _v_put FAIL "Не найдено резервирование .50 в /etc/dnsmasq.conf"
+        fi
+        if [[ -s /var/lib/misc/dnsmasq.leases ]]; then _v_put OK "Таблица аренд dnsmasq.leases содержит активную запись"; else _v_put INFO "В dnsmasq.leases пока нет активных аренд"; fi
       else
-        if [[ "$ip_cur" == "192.168.1.50/24" ]]; then _v_put OK "Клиент получил зарезервированный IP 192.168.1.50/24"; else _v_put INFO "Текущий IP клиента: $ip_cur (для этапа 2 ожидается 192.168.1.50/24)"; fi
+        if [[ "$ip_cur" == "192.168.1.50/24" ]] && ip -j addr show dev "$_comp_cfg_if" 2>/dev/null | grep -q '"dynamic":true'; then
+          _v_put OK "Клиент получил динамическую резервацию 192.168.1.50/24 (dynamic=true)"
+        else
+          _v_put INFO "Текущий IP клиента: $ip_cur (для этапа 2 нужен 192.168.1.50/24 с флагом dynamic)"
+        fi
       fi
       ;;
 
     4)
-      if getent group it_dept >/dev/null && getent group sales_dept >/dev/null; then _v_put OK "Группы it_dept и sales_dept созданы"; else _v_put FAIL "Не созданы группы it_dept / sales_dept"; fi
-      if id user_it1 >/dev/null 2>&1 && id user_sales1 >/dev/null 2>&1; then _v_put OK "Пользователи user_it1 и user_sales1 созданы"; else _v_put FAIL "Не найдены user_it1 / user_sales1"; fi
+      if [[ "$host_short" =~ ^(srv|srv1|server)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put INFO "Рекомендуется hostnamectl set-hostname srv (сейчас: $host_cur)"; fi
+      if id -nG user_it1 2>/dev/null | grep -qw 'it_dept' && id -nG user_sales1 2>/dev/null | grep -qw 'sales_dept'; then _v_put OK "Пользователи user_it1 (it_dept) и user_sales1 (sales_dept) настроены"; else _v_put FAIL "Проверьте группы user_it1 (it_dept) и user_sales1 (sales_dept)"; fi
       if [[ -d /srv/it_shared && "$(stat -c '%a:%G' /srv/it_shared 2>/dev/null)" == "2770:it_dept" ]]; then _v_put OK "Каталог /srv/it_shared имеет права 2770 и группу it_dept"; else _v_put FAIL "Проверьте права 2770 и группу it_dept на /srv/it_shared"; fi
       if [[ -f /etc/sudoers.d/it_dept_nginx ]] && visudo -cf /etc/sudoers.d/it_dept_nginx >/dev/null 2>&1; then _v_put OK "Правило /etc/sudoers.d/it_dept_nginx валидно (visudo -cf)"; else _v_put FAIL "Нет или ошибка в /etc/sudoers.d/it_dept_nginx"; fi
-      if getent passwd svc_backup 2>/dev/null | grep -q '/nologin$'; then _v_put OK "Служебная учётка svc_backup защищена (/usr/sbin/nologin)"; else _v_put FAIL "Учётка svc_backup отсутствует или имеет интерактивный shell"; fi
+      if getent passwd svc_backup 2>/dev/null | grep -Eq '/(nologin|false)$'; then _v_put OK "Служебная учётка svc_backup защищена неинтерактивной оболочкой"; else _v_put FAIL "Учётка svc_backup отсутствует или имеет интерактивный shell"; fi
+      if journalctl _COMM=sudo -n 30 --no-pager 2>/dev/null | grep -q 'user_it1'; then _v_put OK "В журнале sudo зафиксированы события user_it1"; else _v_put INFO "Выполните тестовые команды sudo от user_it1 для записи в журнал"; fi
       ;;
 
     5)
       if command -v getfacl >/dev/null 2>&1; then _v_put OK "Пакет acl установлен"; else _v_put FAIL "Пакет acl не установлен"; fi
-      if id editor1 >/dev/null 2>&1 && id viewer1 >/dev/null 2>&1 && id auditor1 >/dev/null 2>&1; then _v_put OK "Пользователи editor1, viewer1, auditor1 созданы"; else _v_put FAIL "Не все пользователи ролей созданы"; fi
-      if [[ -d /srv/project ]]; then
-        if getfacl -p /srv/project 2>/dev/null | grep -q '^default:group:proj_editors:rwx'; then _v_put OK "Default ACL (наследование) на /srv/project настроен"; else _v_put FAIL "Не найден default ACL на /srv/project"; fi
-        if getfacl -p /srv/project 2>/dev/null | grep -q '^user:auditor1:r-x'; then _v_put OK "Именной ACL для auditor1 настроен"; else _v_put FAIL "Не найден ACL для auditor1 на /srv/project"; fi
+      if id editor1 >/dev/null 2>&1 && id viewer1 >/dev/null 2>&1 && id auditor1 >/dev/null 2>&1; then _v_put OK "Учётные записи ролей (editor1, viewer1, auditor1) созданы"; else _v_put FAIL "Не все пользователи ролей созданы"; fi
+      if [[ -d /srv/project ]] && [[ -n "$(ls -A /srv/project 2>/dev/null)" ]]; then
+        v_tmp=$(getfacl -c -p /srv/project 2>/dev/null || true)
+        if echo "$v_tmp" | grep -Eq '^user:[^:]+:[rwx-]{3}' && echo "$v_tmp" | grep -Eq '^group:[^:]+:[rwx-]{3}' && echo "$v_tmp" | grep -q '^mask::' && echo "$v_tmp" | grep -Eq '^default:(user|group):[^:]+:[rwx-]{3}'; then
+          _v_put OK "На /srv/project подтверждены именованные ACL (user+group), mask и default ACL"
+        else
+          _v_put FAIL "В getfacl /srv/project не хватает именованных user/group, mask или default ACL"
+        fi
       else
-        _v_put FAIL "Каталог /srv/project не создан"
+        _v_put FAIL "Каталог /srv/project отсутствует или пуст"
       fi
       ;;
 
     6)
+      if [[ "$host_short" =~ ^(srv|client)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv.edu.test или client.edu.test (не dc1/cli1! сейчас: $host_cur)"; fi
       if systemctl is-active --quiet samba-ad-dc 2>/dev/null; then
         _v_put OK "Контроллер домена samba-ad-dc активен"
-        if host -t SRV _ldap._tcp.edu.test 127.0.0.1 >/dev/null 2>&1; then _v_put OK "DNS SRV _ldap._tcp.edu.test отвечает"; else _v_put FAIL "DNS SRV _ldap._tcp.edu.test не разрешается"; fi
-        if samba-tool group list 2>/dev/null | grep -qx 'edu_share_grp'; then _v_put OK "Доменная группа edu_share_grp создана"; else _v_put FAIL "Группа edu_share_grp не найдена"; fi
-        if grep -q '^\[edu_share\]' /etc/samba/smb.conf 2>/dev/null; then _v_put OK "Шара [edu_share] описана в smb.conf"; else _v_put FAIL "Шара [edu_share] отсутствует в smb.conf"; fi
-        if [[ -d /srv/edu_share && "$(stat -c '%G' /srv/edu_share 2>/dev/null)" != "root" ]]; then _v_put OK "Группа ФС на /srv/edu_share делегирована доменной группе"; else _v_put FAIL "На /srv/edu_share осталась группа root (будет NT_STATUS_ACCESS_DENIED)"; fi
+        if host -t SRV _ldap._tcp.dc._msdcs.edu.test 127.0.0.1 >/dev/null 2>&1 && host -t SRV _kerberos._tcp.edu.test 127.0.0.1 >/dev/null 2>&1; then
+          _v_put OK "DNS SRV (_ldap._tcp.dc._msdcs и _kerberos._tcp для edu.test) отвечают"
+        else
+          _v_put FAIL "Не разрешаются SRV-записи обнаружения домена edu.test"
+        fi
+        if samba-tool user show student1 >/dev/null 2>&1; then _v_put OK "Доменная учётка student1 создана"; else _v_put FAIL "Учётка student1 не найдена"; fi
+        if [[ -n "$(samba-tool group listmembers edu_share_grp 2>/dev/null)" ]]; then _v_put OK "Группа edu_share_grp содержит участников"; else _v_put FAIL "Группа edu_share_grp пуста или не создана"; fi
+        if grep -q '^\[edu_share\]' /etc/samba/smb.conf 2>/dev/null && [[ -d /srv/edu_share && "$(stat -c '%G' /srv/edu_share 2>/dev/null)" != "root" ]]; then
+          _v_put OK "Шара [edu_share] и права ФС на /srv/edu_share настроены"
+        else
+          _v_put FAIL "Проверьте [edu_share] в smb.conf и chgrp на /srv/edu_share"
+        fi
       else
         if systemctl is-active --quiet sssd 2>/dev/null; then _v_put OK "Клиентская служба SSSD активна"; else _v_put FAIL "Ни samba-ad-dc, ни sssd не активны"; fi
-        if id student1@edu.test >/dev/null 2>&1; then _v_put OK "Доменный пользователь student1@edu.test виден через SSSD"; else _v_put FAIL "id student1@edu.test не возвращает пользователя"; fi
+        if getent -s sss passwd student1 >/dev/null 2>&1 || getent -s sss passwd student1@edu.test >/dev/null 2>&1; then
+          _v_put OK "Доменный пользователь подтверждён через NSS SSSD (getent -s sss)"
+        else
+          _v_put FAIL "getent -s sss passwd не возвращает student1"
+        fi
       fi
       ;;
 
     7)
+      if [[ "$host_short" =~ ^(srv1|srv2)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv1 (Master) или srv2 (Replica), сейчас: $host_cur"; fi
       if systemctl is-active --quiet slapd 2>/dev/null; then _v_put OK "Служба OpenLDAP (slapd) активна"; else _v_put FAIL "Служба slapd не запущена"; fi
-      if ldapsearch -x -H ldap://127.0.0.1 -b "dc=college,dc=test" "(ou=students)" dn 2>/dev/null | grep -q '^dn: ou=students'; then _v_put OK "Подразделение ou=students в dc=college,dc=test доступно"; else _v_put FAIL "Каталог dc=college,dc=test или ou=students не найден"; fi
+      v_tmp=$(ldapsearch -x -LLL -H ldap://127.0.0.1 -o ldif-wrap=no -b "dc=college,dc=test" "(objectClass=*)" dn objectClass ou 2>/dev/null || true)
+      if echo "$v_tmp" | grep -iq '^ou: students$' && echo "$v_tmp" | grep -iq '^ou: staff$' && [[ $(echo "$v_tmp" | grep -ic '^objectClass: inetOrgPerson$') -ge 2 ]] && echo "$v_tmp" | grep -Eiq '^objectClass: (groupOfNames|posixGroup|groupOfUniqueNames)$'; then
+        _v_put OK "Анонимный поиск: есть ou=students, ou=staff, >=2 пользователей и >=1 группа"
+      else
+        _v_put FAIL "Анонимный ldapsearch -x не нашёл students+staff, >=2 юзеров и группу"
+      fi
       if ldapsearch -Y EXTERNAL -H ldapi:/// -b "cn=config" "(olcOverlay=syncprov)" dn 2>/dev/null | grep -q 'syncprov'; then
-        _v_put OK "Роль Master: оверлей syncprov активен"
+        _v_put OK "Роль srv1 (Master): оверлей syncprov активен"
       elif ldapsearch -Y EXTERNAL -H ldapi:/// -b "cn=config" "(olcSyncrepl=*)" olcUpdateRef 2>/dev/null | grep -q 'olcUpdateRef'; then
-        _v_put OK "Роль Replica: syncrepl + read-only olcUpdateRef активны"
+        _v_put OK "Роль srv2 (Replica): syncrepl + read-only olcUpdateRef активны"
+        v_c1=$(ldapsearch -x -LLL -H ldap://192.168.1.1 -o ldif-wrap=no -b "uid=student2,ou=students,dc=college,dc=test" -s base entryUUID entryCSN 2>/dev/null || true)
+        v_c2=$(ldapsearch -x -LLL -H ldap://192.168.1.2 -o ldif-wrap=no -b "uid=student2,ou=students,dc=college,dc=test" -s base entryUUID entryCSN 2>/dev/null || true)
+        if [[ -n "$v_c1" && "$v_c1" == "$v_c2" ]] && echo "$v_c1" | grep -qi 'entryCSN:'; then
+          _v_put OK "Контрольная запись student2 имеет идентичные entryUUID и entryCSN на srv1 и srv2"
+        else
+          _v_put FAIL "Не совпали entryUUID/entryCSN записи uid=student2 между 192.168.1.1 и 192.168.1.2"
+        fi
       else
         _v_put FAIL "Репликация (syncprov / olcSyncrepl) ещё не настроена в cn=config"
       fi
       ;;
 
     8)
-      if systemctl is-active --quiet freeradius 2>/dev/null; then
-        _v_put OK "Служба freeradius активна"
+      if [[ "$host_short" =~ ^(srv|client|client1|client2|pc1|pc2)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv или client (сейчас: $host_cur)"; fi
+      if systemctl is-active --quiet freeradius.service 2>/dev/null; then
+        _v_put OK "Служба freeradius.service активна"
         if freeradius -C >/dev/null 2>&1; then _v_put OK "Конфигурация FreeRADIUS валидна (freeradius -C)"; else _v_put FAIL "Ошибка конфигурации freeradius -C"; fi
-        if grep -q 'lab-client2' /etc/freeradius/3.0/clients.conf 2>/dev/null; then _v_put OK "Оба клиента NAS добавлены в clients.conf"; else _v_put FAIL "Клиенты lab-client1/2 не найдены в clients.conf"; fi
-        if grep -q 'Packet-Src-IP-Address' /etc/freeradius/3.0/mods-config/files/authorize 2>/dev/null; then _v_put OK "Разделение клиентов по Packet-Src-IP-Address настроено"; else _v_put FAIL "В authorize нет условий Packet-Src-IP-Address"; fi
-        if grep -q 'DEFAULT Auth-Type := Reject' /etc/freeradius/3.0/mods-config/files/authorize 2>/dev/null; then _v_put OK "Правило запрета неизвестных учёток (Reject) активно"; else _v_put FAIL "Нет DEFAULT Auth-Type := Reject"; fi
+        if grep -q 'lab-client2' /etc/freeradius/3.0/clients.conf 2>/dev/null && grep -q 'Packet-Src-IP-Address' /etc/freeradius/3.0/mods-config/files/authorize 2>/dev/null && grep -q 'DEFAULT Auth-Type := Reject' /etc/freeradius/3.0/mods-config/files/authorize 2>/dev/null; then
+          _v_put OK "Два клиента NAS, Packet-Src-IP-Address и DEFAULT Reject настроены"
+        else
+          _v_put FAIL "Проверьте clients.conf и условия Packet-Src-IP-Address / Reject в authorize"
+        fi
+        if journalctl -u freeradius.service -n 160 --no-pager 2>/dev/null | grep -Eiq 'Login OK|Login incorrect|student1|operator2'; then
+          _v_put OK "В journalctl -u freeradius.service есть события аутентификации (destination = syslog)"
+        else
+          _v_put FAIL "В journalctl -u freeradius.service нет событий auth (укажите destination = syslog и auth = yes!)"
+        fi
       else
         if command -v radtest >/dev/null 2>&1; then _v_put OK "Клиентская утилита radtest установлена"; else _v_put FAIL "freeradius не запущен и radtest не установлен"; fi
       fi
       ;;
 
     9)
-      if systemctl is-active --quiet strongswan 2>/dev/null; then _v_put OK "Служба strongSwan активна"; else _v_put FAIL "Служба strongSwan не активна"; fi
-      if [[ -s /etc/swanctl/conf.d/ssh-ipsec.conf ]]; then _v_put OK "Конфиг /etc/swanctl/conf.d/ssh-ipsec.conf создан"; else _v_put FAIL "Нет файла /etc/swanctl/conf.d/ssh-ipsec.conf"; fi
-      if ip xfrm state 2>/dev/null | grep -q 'proto esp'; then _v_put OK "IPsec ESP SA установлена в ядре (ip xfrm state)"; else _v_put INFO "Активных ESP SA пока нет (выполните swanctl --initiate --child ssh-only)"; fi
+      if [[ "$host_short" =~ ^(srv|admin|limited)$ ]]; then _v_put OK "Hostname роли корректен: $host_cur"; else _v_put FAIL "Задайте точный hostname: srv, admin или limited (сейчас: $host_cur)"; fi
+      if systemctl is-active --quiet strongswan 2>/dev/null; then
+        _v_put OK "Служба strongSwan активна"
+        if grep -q 'mode = tunnel' /etc/swanctl/conf.d/ssh-ipsec.conf 2>/dev/null; then
+          _v_put OK "В ssh-ipsec.conf задан режим mode = tunnel"
+        else
+          _v_put FAIL "В /etc/swanctl/conf.d/ssh-ipsec.conf должен быть mode = tunnel (не transport!)"
+        fi
+        v_tmp=$(swanctl --list-sas 2>/dev/null || true)
+        if echo "$v_tmp" | grep -q 'ESTABLISHED' && echo "$v_tmp" | grep -q 'INSTALLED' && echo "$v_tmp" | grep -iq 'TUNNEL'; then
+          _v_put OK "swanctl --list-sas подтверждает ESTABLISHED + INSTALLED + TUNNEL"
+        else
+          _v_put INFO "Туннельная SA пока не активна (выполните swanctl --initiate --child ssh-tunnel)"
+        fi
+      fi
       if nft list ruleset 2>/dev/null | grep -q 'meta ipsec exists tcp dport 22'; then
-        _v_put OK "В nftables включён допуск SSH строго через IPsec и политика NAP"
-      else
-        _v_put INFO "Правило meta ipsec exists в nftables не обнаружено (проверять на сервере)"
+        _v_put OK "В nftables активен допуск SSH строго через IPsec и логирование NAP-DROP"
       fi
       ;;
 
     10)
-      if systemctl is-active --quiet frr 2>/dev/null; then _v_put OK "Служба маршрутизации FRR активна"; else _v_put FAIL "Служба frr не запущена"; fi
-      if grep -q '^ospfd=yes' /etc/frr/daemons 2>/dev/null; then _v_put OK "Демон ospfd=yes включён"; else _v_put FAIL "ospfd=no в /etc/frr/daemons"; fi
-      if [[ "$(sysctl -n net.ipv4.ip_forward 2>/dev/null)" == "1" ]]; then _v_put OK "Маршрутизация net.ipv4.ip_forward=1 включена"; else _v_put FAIL "ip_forward выключен (0)"; fi
-      if vtysh -c "show ip ospf neighbor" 2>/dev/null | grep -q 'Full'; then _v_put OK "Установлено соседство OSPF в состоянии Full"; else _v_put FAIL "Нет соседей OSPF в состоянии Full"; fi
+      if [[ "$host_short" =~ ^(rtr1|rtr2|rtr3)$ ]]; then _v_put OK "Hostname маршрутизатора корректен: $host_cur"; else _v_put FAIL "Задайте hostname rtr1, rtr2 или rtr3 (не R1/R2/R3! сейчас: $host_cur)"; fi
+      if systemctl is-active --quiet frr 2>/dev/null && grep -q '^ospfd=yes' /etc/frr/daemons 2>/dev/null && [[ "$(sysctl -n net.ipv4.ip_forward 2>/dev/null)" == "1" ]]; then
+        _v_put OK "FRR (ospfd=yes) и net.ipv4.ip_forward=1 активны"
+      else
+        _v_put FAIL "Проверьте службу frr, ospfd=yes и net.ipv4.ip_forward=1"
+      fi
+      if vtysh -c "show ip ospf neighbor" 2>/dev/null | grep -q 'Full' && vtysh -c "show ip ospf interface" 2>/dev/null | grep -Eq 'Area (0\.0\.0\.0|0)\b' && vtysh -c "show ip route ospf" 2>/dev/null | grep -Eq '^[[:space:]]*O'; then
+        _v_put OK "Соседство OSPF Full в Area 0 и изученные маршруты OSPF подтверждены"
+      else
+        _v_put FAIL "Не подтверждены соседи Full, Area 0 или маршруты в show ip route ospf"
+      fi
       ;;
 
     11)
+      if [[ "$host_short" =~ ^(srv|client)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv или client (сейчас: $host_cur)"; fi
       if systemctl is-active --quiet cups 2>/dev/null; then
         _v_put OK "Служба печати CUPS активна"
-        if lpstat -p PDF_Lab >/dev/null 2>&1; then _v_put OK "Виртуальная очередь PDF_Lab создана"; else _v_put FAIL "Очередь PDF_Lab не найдена"; fi
+        if lpstat -v 2>/dev/null | grep -q 'PDF_Lab'; then _v_put OK "Очередь PDF_Lab зарегистрирована в CUPS"; else _v_put FAIL "Очередь PDF_Lab не найдена в lpstat -v"; fi
         if grep -q '^SystemGroup .*print_ops' /etc/cups/cups-files.conf 2>/dev/null; then _v_put OK "Группа операторов print_ops добавлена в SystemGroup"; else _v_put INFO "print_ops ещё не в SystemGroup (/etc/cups/cups-files.conf)"; fi
       else
         if command -v lp >/dev/null 2>&1; then _v_put OK "Клиент печати cups-client установлен"; else _v_put FAIL "CUPS и cups-client не найдены"; fi
@@ -3279,179 +3554,381 @@ _comp_util_verify() {
       ;;
 
     12)
-      if [[ -d /srv/project_store ]]; then _v_put OK "Каталог /srv/project_store существует"; else _v_put FAIL "Каталог /srv/project_store не создан"; fi
-      if mount | grep ' on / ' | grep -q 'usrquota'; then _v_put OK "Корневая ФС (/) смонтирована с поддержкой usrquota"; else _v_put FAIL "На / не активирована опция usrquota"; fi
-      if quotaon -p / 2>/dev/null | grep -q 'user quota on / .* is on'; then _v_put OK "Учёт дисковых квот на / включён (quotaon)"; else _v_put FAIL "Квоты на / выключены (выполните quotaon -v /)"; fi
-      if repquota -u / 2>/dev/null | grep -q '^qtest '; then _v_put OK "Лимиты для пользователя qtest назначены"; else _v_put FAIL "Пользователь qtest не найден в таблице квот"; fi
+      if [[ -d /srv/project_store ]] && [[ -n "$(ls -A /srv/project_store 2>/dev/null)" ]]; then
+        v_tmp=$(findmnt -n -o SOURCE --target /srv/project_store 2>/dev/null || true)
+        v_tmp2=$(findmnt -n -o SOURCE --target / 2>/dev/null || true)
+        if [[ "$v_tmp" != /dev/loop* && "$v_tmp" == "$v_tmp2" ]]; then
+          _v_put OK "Каталог /srv/project_store расположен на системном диске / (без /dev/loop)"
+        else
+          _v_put FAIL "Каталог /srv/project_store должен быть на системном диске /, а не на loop ($v_tmp)"
+        fi
+      else
+        _v_put FAIL "Каталог /srv/project_store отсутствует или пуст"
+      fi
+      if quotaon -p / 2>/dev/null | grep -q 'user quota on / .* is on'; then _v_put OK "Учёт квот на / включён (quotaon)"; else _v_put FAIL "Квоты на / выключены"; fi
+      read -r _ v_use v_soft v_hard _ < <(quota -w -f / -u qtest 2>/dev/null | awk 'NR>=3 && $2 ~ /^[0-9]+\*?$/ {gsub(/\*/,"",$2); gsub(/\*/,"",$3); gsub(/\*/,"",$4); print $1,$2,$3,$4; exit}')
+      if [[ -n "${v_soft:-}" && -n "${v_hard:-}" ]] && (( v_soft > 0 && v_soft < v_hard )); then
+        _v_put OK "quota -w подтверждает лимиты qtest: занято ${v_use}, 0 < soft (${v_soft}) < hard (${v_hard})"
+      else
+        _v_put FAIL "quota -w -f / -u qtest не подтвердил условие 0 < soft < hard"
+      fi
       ;;
 
     13)
+      if [[ "$host_short" =~ ^(srv|client)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv или client (сейчас: $host_cur)"; fi
       if systemctl is-active --quiet apache2 2>/dev/null; then
         _v_put OK "Служба apache2 активна"
-        if apache2ctl configtest >/dev/null 2>&1; then _v_put OK "Конфигурация Apache2: Syntax OK"; else _v_put FAIL "Ошибка в apache2ctl configtest"; fi
-        if [[ -L /etc/apache2/sites-enabled/site1.lab.conf && -L /etc/apache2/sites-enabled/site2.lab.conf ]]; then _v_put OK "Оба виртуальных хоста (site1.lab, site2.lab) включены"; else _v_put FAIL "Виртуальные хосты site1.lab / site2.lab не активированы"; fi
+        if apache2ctl configtest >/dev/null 2>&1 && [[ -L /etc/apache2/sites-enabled/site1.lab.conf && -L /etc/apache2/sites-enabled/site2.lab.conf && ! -L /etc/apache2/sites-enabled/000-default.conf ]]; then
+          _v_put OK "Оба VirtualHost (site1.lab, site2.lab) включены, 000-default отключён"
+        else
+          _v_put FAIL "Проверьте site1.lab.conf, site2.lab.conf и отключение 000-default.conf"
+        fi
+        if grep -q 'Студент И.И.' /var/www/site1/index.html 2>/dev/null; then _v_put FAIL "В /var/www/site1/index.html остался шаблон 'Студент И.И.' — впишите свою реальную фамилию!"; else _v_put OK "На первом сайте указана кастомная фамилия студента"; fi
+        if [[ -s /var/log/apache2/site1_access.log && -s /var/log/apache2/site2_access.log && -s /var/log/apache2/site2_error.log ]]; then
+          _v_put OK "Журналы site1_access.log, site2_access.log и site2_error.log содержат записи"
+        else
+          _v_put INFO "Выполните тестовые запросы curl с клиента для заполнения access/error логов"
+        fi
       else
-        if curl -s http://site1.lab 2>/dev/null | grep -q '<h1'; then _v_put OK "Клиент открывает http://site1.lab"; else _v_put FAIL "apache2 локально не запущен и site1.lab недоступен"; fi
+        if curl -s http://site1.lab 2>/dev/null | grep -q '<h1' && curl -s http://site2.lab 2>/dev/null | grep -q '<h1'; then
+          _v_put OK "Клиент открывает оба виртуальных хоста: site1.lab и site2.lab"
+        else
+          _v_put FAIL "С клиента не открываются http://site1.lab и http://site2.lab"
+        fi
       fi
       ;;
 
     14)
+      if [[ "$host_short" =~ ^(srv1|srv2|client)$ ]]; then _v_put OK "Hostname роли корректен: $host_cur"; else _v_put FAIL "Задайте hostname srv1 (Backend), srv2 (Proxy) или client (сейчас: $host_cur)"; fi
       if systemctl is-active --quiet backend-http.service 2>/dev/null; then
-        _v_put OK "Роль Backend: сервис backend-http.service (:8080) активен"
+        _v_put OK "Роль srv1 (Backend): сервис backend-http.service (:8080) активен"
       fi
       if systemctl is-active --quiet nginx 2>/dev/null && [[ -f /etc/nginx/sites-enabled/app-proxy ]]; then
-        _v_put OK "Роль Proxy: Nginx и конфиг app-proxy активны"
+        _v_put OK "Роль srv2 (Proxy): Nginx и конфиг app-proxy активны"
         if nginx -t >/dev/null 2>&1; then _v_put OK "Проверка nginx -t успешна"; else _v_put FAIL "Ошибка синтаксиса nginx -t"; fi
-        if [[ -s /etc/nginx/ssl/app.crt ]]; then _v_put OK "TLS-сертификат /etc/nginx/ssl/app.crt выпущен"; else _v_put FAIL "Нет сертификата /etc/nginx/ssl/app.crt"; fi
+        if [[ -s /etc/nginx/ssl/app.crt && -s /etc/nginx/ssl/ca.crt ]] && openssl x509 -in /etc/nginx/ssl/app.crt -noout -ext subjectAltName 2>/dev/null | grep -qi 'DNS:app.lab.local'; then
+          if openssl verify -CAfile /etc/nginx/ssl/ca.crt -purpose sslserver -verify_hostname app.lab.local /etc/nginx/ssl/app.crt >/dev/null 2>&1; then
+            _v_put OK "Сертификат app.crt содержит SAN DNS:app.lab.local и проходит openssl verify по ca.crt"
+          else
+            _v_put FAIL "Сертификат app.crt не прошёл проверку цепочки по /etc/nginx/ssl/ca.crt"
+          fi
+        else
+          _v_put FAIL "Нет /etc/nginx/ssl/ca.crt, app.crt или отсутствует SAN DNS:app.lab.local"
+        fi
       fi
-      if [[ -f /usr/local/share/ca-certificates/app-lab.crt ]]; then
-        _v_put OK "Роль Client: сертификат добавлен в доверенные CA"
-        if curl -sS https://app.lab.local >/dev/null 2>&1; then _v_put OK "Строгий HTTPS-запрос к https://app.lab.local проходит без ошибок"; else _v_put FAIL "HTTPS-запрос к https://app.lab.local завершился ошибкой"; fi
+      if [[ -f /usr/local/share/ca-certificates/lab-root-ca.crt || -f /usr/local/share/ca-certificates/app-lab.crt ]]; then
+        if curl -sI http://app.lab.local 2>/dev/null | grep -Eiq '^Location:[[:space:]]*https://app\.lab\.local'; then
+          _v_put OK "Редирект HTTP -> HTTPS на тот же хост app.lab.local подтверждён"
+        else
+          _v_put FAIL "HTTP не перенаправляет на https://app.lab.local"
+        fi
+        if curl -sS https://app.lab.local >/dev/null 2>&1; then _v_put OK "Строгий HTTPS-запрос к https://app.lab.local проходит по цепочке доверия"; else _v_put FAIL "HTTPS-запрос к https://app.lab.local завершился ошибкой TLS"; fi
       fi
       ;;
 
     15)
+      if [[ "$host_short" =~ ^(srv|client)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv или client (сейчас: $host_cur)"; fi
       if systemctl is-active --quiet mariadb 2>/dev/null; then
         _v_put OK "Служба MariaDB активна"
-        if ss -tlnp 2>/dev/null | grep -q '0.0.0.0:3306'; then _v_put OK "MariaDB слушает внешние подключения (0.0.0.0:3306)"; else _v_put FAIL "MariaDB слушает только 127.0.0.1 (проверьте bind-address)"; fi
-        if mariadb -e "USE lab_accounting; SHOW TABLES;" 2>/dev/null | grep -q 'employees'; then _v_put OK "База lab_accounting и связанные таблицы созданы"; else _v_put FAIL "БД lab_accounting или таблица employees не найдена"; fi
-        if mariadb -e "SELECT User,Host FROM mysql.user WHERE User='appuser';" 2>/dev/null | grep -q 'appuser'; then _v_put OK "Пользователь с мин. правами appuser создан"; else _v_put FAIL "Пользователь appuser не найден"; fi
+        if ss -tlnp 2>/dev/null | grep -q '0.0.0.0:3306'; then _v_put OK "MariaDB слушает сетевой порт 0.0.0.0:3306"; else _v_put FAIL "MariaDB слушает только 127.0.0.1 (проверьте bind-address = 0.0.0.0)"; fi
+        v_cnt=$(mariadb --no-defaults --protocol=socket -Nse "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='lab_accounting' AND TABLE_TYPE='BASE TABLE';" 2>/dev/null || echo "0")
+        v_fk=$(mariadb --no-defaults --protocol=socket -Nse "SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA='lab_accounting' AND REFERENCED_TABLE_SCHEMA='lab_accounting' AND TABLE_NAME<>REFERENCED_TABLE_NAME;" 2>/dev/null || echo "0")
+        v_c1=$(mariadb --no-defaults --protocol=socket -Nse "SELECT COUNT(*) FROM lab_accounting.departments;" 2>/dev/null || echo "0")
+        v_c2=$(mariadb --no-defaults --protocol=socket -Nse "SELECT COUNT(*) FROM lab_accounting.employees;" 2>/dev/null || echo "0")
+        if [[ "$v_cnt" == "2" && "$v_fk" -ge 1 ]]; then _v_put OK "Локальный сокет: в lab_accounting ровно 2 таблицы и внешний ключ (FK)"; else _v_put FAIL "Требуется ровно 2 таблицы (сейчас: $v_cnt) и FOREIGN KEY (сейчас: $v_fk)"; fi
+        if [[ "$v_c1" == "2" && "$v_c2" == "2" ]]; then _v_put OK "В обеих таблицах строго по 2 записи (departments=2, employees=2)"; else _v_put FAIL "Нужно РОВНО по 2 записи в каждой таблице (сейчас: departments=$v_c1, employees=$v_c2)!"; fi
+        if mariadb --no-defaults --protocol=socket -Nse "SELECT full_name FROM lab_accounting.employees;" 2>/dev/null | grep -q 'Студент И.И.'; then
+          _v_put FAIL "В таблице employees остался шаблон 'Студент И.И.' — укажите реальную фамилию!"
+        else
+          _v_put OK "В таблице employees заполнены пользовательские данные"
+        fi
+        if mariadb --no-defaults --protocol=socket -Nse "SELECT User FROM mysql.user WHERE User='appuser';" 2>/dev/null | grep -qx 'appuser'; then _v_put OK "Ограниченный пользователь appuser создан"; else _v_put FAIL "Пользователь appuser не найден"; fi
       else
         if command -v mariadb >/dev/null 2>&1; then _v_put OK "Клиент mariadb-client установлен"; else _v_put FAIL "Ни сервер, ни клиент MariaDB не установлены"; fi
       fi
       ;;
 
     16)
-      if systemctl is-active --quiet mariadb 2>/dev/null && systemctl is-active --quiet apache2 2>/dev/null; then _v_put OK "Службы MariaDB и Apache2 активны"; else _v_put FAIL "MariaDB или Apache2 не запущены"; fi
-      if mariadb -e "SHOW DATABASES;" 2>/dev/null | grep -qx 'moodle'; then _v_put OK "База данных moodle подготовлена"; else _v_put FAIL "БД moodle не найдена"; fi
-      if grep -Eq '^[[:space:]]*max_input_vars[[:space:]]*=[[:space:]]*5000' /etc/php/*/apache2/php.ini 2>/dev/null; then _v_put OK "Параметр PHP max_input_vars = 5000 настроен"; else _v_put FAIL "Проверьте max_input_vars = 5000 в php.ini"; fi
-      if [[ -d /var/www/html/moodle && -d /var/moodledata ]]; then _v_put OK "Каталоги /var/www/html/moodle и /var/moodledata готовы"; else _v_put FAIL "Не найден код Moodle или каталог /var/moodledata"; fi
+      if [[ "$host_short" =~ ^(srv|client)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv или client (сейчас: $host_cur)"; fi
+      if systemctl is-active --quiet mariadb 2>/dev/null && systemctl is-active --quiet apache2 2>/dev/null; then
+        _v_put OK "Службы MariaDB и Apache2 активны"
+        if mariadb --no-defaults --protocol=socket -Nse "SHOW DATABASES;" 2>/dev/null | grep -qx 'moodle'; then _v_put OK "База данных moodle доступна через локальный сокет"; else _v_put FAIL "БД moodle не найдена"; fi
+        if grep -Eq '^[[:space:]]*max_input_vars[[:space:]]*=[[:space:]]*5000' /etc/php/*/apache2/php.ini 2>/dev/null; then _v_put OK "Параметр PHP max_input_vars = 5000 настроен"; else _v_put FAIL "Проверьте max_input_vars = 5000 в php.ini"; fi
+        if [[ -d /var/www/html/moodle && -d /var/moodledata ]]; then _v_put OK "Каталоги /var/www/html/moodle и /var/moodledata готовы"; else _v_put FAIL "Не найден код Moodle или каталог /var/moodledata"; fi
+        v_cnt=$(mariadb --no-defaults --protocol=socket -Nse "SELECT COUNT(*) FROM moodle.mdl_course;" 2>/dev/null || echo "0")
+        if [[ "$v_cnt" -ge 2 ]]; then _v_put OK "Веб-установка Moodle завершена, учебный курс сохранён в БД (записей: $v_cnt)"; else _v_put INFO "Завершите установку Moodle в браузере и создайте курс с реальной фамилией"; fi
+      else
+        if curl -sL http://192.168.1.1 2>/dev/null | grep -Eiq 'moodle'; then _v_put OK "С клиента открывается веб-интерфейс Moodle"; else _v_put INFO "Проверьте доступность http://192.168.1.1 с клиента"; fi
+      fi
       ;;
 
     17)
+      if [[ "$host_short" =~ ^(srv1|srv2|client)$ ]]; then _v_put OK "Hostname роли корректен: $host_cur"; else _v_put FAIL "Задайте hostname srv1, srv2 или client (сейчас: $host_cur)"; fi
       if systemctl is-active --quiet docker 2>/dev/null; then _v_put OK "Служба Docker активна"; else _v_put FAIL "Служба docker не активна"; fi
       if docker ps --format '{{.Names}}' 2>/dev/null | grep -Eq '^(web-base|web-imported)$'; then _v_put OK "Веб-контейнер запущен (docker ps)"; else _v_put FAIL "Контейнер web-base / web-imported не запущен"; fi
-      if docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -qx 'lab-web:1.0'; then _v_put OK "Образ lab-web:1.0 присутствует локально"; else _v_put INFO "Образ lab-web:1.0 ещё не собран/не импортирован"; fi
+      v_id=$(docker image inspect --format '{{.Id}}' lab-web:1.0 2>/dev/null || true)
+      if [[ "$v_id" == sha256:* ]]; then
+        _v_put OK "Образ lab-web:1.0 готов; полный ID (для image_id): ${v_id}"
+      else
+        _v_put INFO "Образ lab-web:1.0 ещё не собран / не загружен через docker load"
+      fi
+      if [[ -f /opt/myweb/index.html ]] && grep -q 'Студент И.И.' /opt/myweb/index.html 2>/dev/null; then
+        _v_put FAIL "В /opt/myweb/index.html остался шаблон 'Студент И.И.' — впишите реальную фамилию и пересоберите образ!"
+      fi
       ;;
 
     18)
-      if systemctl is-active --quiet docker 2>/dev/null; then _v_put OK "Служба Docker активна"; else _v_put FAIL "Служба docker не активна"; fi
-      if docker compose version >/dev/null 2>&1; then _v_put OK "Плагин Docker Compose v2 работает"; else _v_put FAIL "Команда docker compose недоступна (установите пакет docker-compose)"; fi
-      if [[ -s /opt/compose-lab/compose.yaml ]]; then _v_put OK "Файл /opt/compose-lab/compose.yaml создан"; else _v_put FAIL "Нет /opt/compose-lab/compose.yaml"; fi
-      if docker ps --format '{{.Names}}' 2>/dev/null | grep -Eq '^(lab_base_nginx|lab_web_app)$'; then _v_put OK "Контейнер из Compose запущен"; else _v_put INFO "Контейнер Compose на этом узле не запущен"; fi
+      if [[ "$host_short" =~ ^(srv|client)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv или client (сейчас: $host_cur)"; fi
+      if systemctl is-active --quiet docker 2>/dev/null; then
+        _v_put OK "Служба Docker активна"
+        if docker compose version >/dev/null 2>&1 || docker-compose --version >/dev/null 2>&1; then _v_put OK "Docker Compose доступен"; else _v_put FAIL "Docker Compose не найден"; fi
+        if docker ps --filter "label=com.docker.compose.project" --format '{{.Ports}}' 2>/dev/null | grep -q '8080->80/tcp'; then
+          _v_put OK "Контейнер Compose запущен и публикует TCP-порт 8080"
+        else
+          _v_put FAIL "Не найден запущенный контейнер Compose с публикацией порта 8080"
+        fi
+        if [[ -f /opt/compose-lab/html/index.html ]] && grep -q 'Студент И.И.' /opt/compose-lab/html/index.html 2>/dev/null; then
+          _v_put FAIL "В /opt/compose-lab/html/index.html остался шаблон 'Студент И.И.' — укажите реальную фамилию!"
+        fi
+      else
+        if curl -s http://192.168.1.1:8080 2>/dev/null | grep -q '<h1'; then _v_put OK "Клиент открывает веб-приложение Compose на :8080"; else _v_put FAIL "http://192.168.1.1:8080 недоступен с клиента"; fi
+      fi
       ;;
 
     19)
+      if [[ "$host_short" =~ ^(control|srv)$ ]]; then _v_put OK "Hostname роли корректен: $host_cur"; else _v_put FAIL "Задайте hostname control (узел управления) или srv (управляемый), сейчас: $host_cur"; fi
       if command -v ansible-playbook >/dev/null 2>&1; then
-        _v_put OK "Роль Control: Ansible установлен"
-        if [[ -s "$HOME/ansible-nginx/deploy_nginx.yml" ]]; then _v_put OK "Playbook ~/ansible-nginx/deploy_nginx.yml готов"; else _v_put FAIL "Нет файла ~/ansible-nginx/deploy_nginx.yml"; fi
-        if curl -s http://192.168.1.2 2>/dev/null | grep -q 'Ansible'; then _v_put OK "Управляемый узел 192.168.1.2 отдаёт страницу студента"; else _v_put FAIL "Страница Ansible на http://192.168.1.2 пока не откликается"; fi
+        _v_put OK "Роль control: Ansible установлен"
+        if [[ -s "$HOME/ansible-nginx/inventory.ini" && -s "$HOME/ansible-nginx/deploy_nginx.yml" ]] && ! grep -Eq '^[[:space:]]*(localhost|127\.0\.0\.1)' "$HOME/ansible-nginx/inventory.ini" 2>/dev/null; then
+          _v_put OK "Отдельные файлы inventory.ini (не localhost) и deploy_nginx.yml подготовлены"
+        else
+          _v_put FAIL "Проверьте отдельные файлы ~/ansible-nginx/inventory.ini (не localhost!) и deploy_nginx.yml"
+        fi
+        if [[ -s "$HOME/ansible_recap.txt" ]] && grep -q '^PLAY RECAP' "$HOME/ansible_recap.txt" 2>/dev/null && grep -Eq 'changed=0.*failed=0' "$HOME/ansible_recap.txt" 2>/dev/null; then
+          _v_put OK "Лог повторного запуска ~/ansible_recap.txt содержит PLAY RECAP с changed=0, failed=0"
+        else
+          _v_put FAIL "Сохраните повторный идемпотентный запуск: ansible-playbook deploy_nginx.yml | tee ~/ansible_recap.txt"
+        fi
+        v_tmp=$(curl -s http://192.168.1.2 2>/dev/null || true)
+        if echo "$v_tmp" | grep -q 'Ansible' && ! echo "$v_tmp" | grep -q 'Студент И.И.'; then
+          _v_put OK "Сайт 192.168.1.2 отвечает кастомной страницей с реальной фамилией"
+        else
+          _v_put FAIL "Проверьте ответ http://192.168.1.2 и замену 'Студент И.И.' на реальную фамилию"
+        fi
       else
-        if systemctl is-active --quiet nginx 2>/dev/null; then _v_put OK "Роль Managed: служба Nginx запущена"; else _v_put FAIL "Ни Ansible, ни Nginx не обнаружены"; fi
+        if systemctl is-active --quiet nginx 2>/dev/null; then _v_put OK "Роль srv (Managed): служба Nginx запущена"; else _v_put FAIL "Ни Ansible, ни Nginx не обнаружены"; fi
       fi
       ;;
 
     20)
-      if systemctl is-active --quiet nftables 2>/dev/null; then _v_put OK "Служба nftables активна"; else _v_put INFO "nftables.service не включена (проверьте на сервере)"; fi
-      if nft list ruleset 2>/dev/null | grep -q 'policy drop'; then
-        _v_put OK "Политика по умолчанию policy drop в цепочке input активна"
-        if nft list ruleset 2>/dev/null | grep -q 'NFT-INPUT-DROP'; then _v_put OK "Журналирование запрещённых пакетов (NFT-INPUT-DROP) активно"; else _v_put INFO "Правило логирования NFT-INPUT-DROP ещё не добавлено"; fi
+      if [[ "$host_short" =~ ^(srv|admin|limited)$ ]]; then _v_put OK "Hostname роли корректен: $host_cur"; else _v_put FAIL "Задайте точный hostname: srv, admin или limited (сейчас: $host_cur)"; fi
+      if systemctl is-active --quiet nftables 2>/dev/null; then
+        _v_put OK "Служба nftables активна"
+        v_tmp=$(nft list ruleset 2>/dev/null || true)
+        if echo "$v_tmp" | grep -q 'hook input' && echo "$v_tmp" | grep -q 'policy drop' && echo "$v_tmp" | grep -q 'log prefix "NFT-INPUT-DROP: "'; then
+          _v_put OK "Цепочка hook input содержит policy drop, явный drop и правило log"
+        else
+          _v_put FAIL "В nftables hook input не подтверждены policy drop и правило log"
+        fi
+        if journalctl -k -n 100 --no-pager 2>/dev/null | grep -q 'NFT-INPUT-DROP'; then _v_put OK "В журнале ядра есть записи об отсечённых пакетах (NFT-INPUT-DROP)"; else _v_put INFO "Сделайте тестовую попытку SSH с limited для записи в журнал ядра"; fi
       else
-        _v_put FAIL "В nftables не загружена цепочка с policy drop"
+        _v_put INFO "Проверка клиентского узла ($host_cur): протестируйте HTTP (открыт) и SSH (открыт с admin, закрыт с limited)"
       fi
       ;;
 
     21)
-      if [[ -d /srv/important ]]; then
-        _v_put OK "Роль Server 1: исходные данные /srv/important созданы"
-        if [[ -s /tmp/bkp/full.tar.gz && -s /tmp/bkp/diff.tar.gz ]]; then _v_put OK "Архивы full, inc и diff сформированы"; else _v_put INFO "Локальные архивы в /tmp/bkp ещё не все созданы"; fi
+      if [[ "$host_short" =~ ^(srv1|srv2)$ ]]; then _v_put OK "Hostname роли корректен: $host_cur"; else _v_put FAIL "Задайте hostname srv1 или srv2 (сейчас: $host_cur)"; fi
+      if [[ -f /srv/important/report.txt ]]; then
+        if grep -q 'Студент И.И.' /srv/important/report.txt 2>/dev/null; then _v_put FAIL "В /srv/important/report.txt остался шаблон 'Студент И.И.' — укажите реальную фамилию!"; else _v_put OK "Роль srv1: контрольный файл /srv/important/report.txt готов"; fi
+        if [[ -f /tmp/restore_srv1/srv/important/report.txt ]]; then
+          v_c1=$(sha256sum /srv/important/report.txt 2>/dev/null | awk '{print $1}')
+          v_c2=$(sha256sum /tmp/restore_srv1/srv/important/report.txt 2>/dev/null | awk '{print $1}')
+          if [[ -n "$v_c1" && "$v_c1" == "$v_c2" ]]; then
+            _v_put OK "Роль srv1: восстановленный файл в /tmp/restore_srv1 совпадает с исходным по SHA-256"
+          else
+            _v_put FAIL "SHA-256 исходного и восстановленного файла в /tmp/restore_srv1 различаются!"
+          fi
+        else
+          _v_put FAIL "На srv1 нет восстановленного файла /tmp/restore_srv1/srv/important/report.txt"
+        fi
       fi
-      if [[ -d /tmp/restore_inc && -d /tmp/restore_diff ]]; then
-        if diff -rq /tmp/restore_inc /tmp/restore_diff >/dev/null 2>&1; then _v_put OK "Восстановленные каталоги restore_inc и restore_diff полностью идентичны"; else _v_put FAIL "Расхождение между restore_inc и restore_diff"; fi
+      if [[ -d /home/sshuser/backups/full_dir ]]; then
+        if [[ -s /home/sshuser/backups/full_dir/srv/important/report.txt ]]; then
+          _v_put OK "Роль srv2: каталог полной копии /home/sshuser/backups/full_dir содержит srv/important/report.txt"
+        else
+          _v_put FAIL "В каталоге /home/sshuser/backups/full_dir не найден srv/important/report.txt"
+        fi
+        if [[ -d /tmp/restore_inc && -d /tmp/restore_diff ]] && diff -rq /tmp/restore_inc /tmp/restore_diff >/dev/null 2>&1; then
+          _v_put OK "Роль srv2: результаты восстановления Inc и Diff полностью идентичны"
+        fi
       fi
       ;;
 
     22)
+      if [[ "$host_short" =~ ^(srv1|srv2|client)$ ]]; then _v_put OK "Hostname роли корректен: $host_cur"; else _v_put FAIL "Задайте hostname srv1, srv2 или client (сейчас: $host_cur)"; fi
       if systemctl is-active --quiet apache2 2>/dev/null && systemctl is-active --quiet mariadb 2>/dev/null; then
-        _v_put OK "Службы Apache2 и MariaDB активны"
-        if curl -s http://127.0.0.1/ 2>/dev/null | grep -q '<p>1:'; then _v_put OK "Приложение PHP+MariaDB отдаёт запись с фамилией студента"; else _v_put FAIL "HTTP-ответ приложения пуст или БД notesdb не восстановлена"; fi
+        _v_put OK "Роль srv1: службы Apache2 и MariaDB активны"
+        v_tmp=$(curl -s http://127.0.0.1/ 2>/dev/null || true)
+        if echo "$v_tmp" | grep -q '<p>1:' && ! echo "$v_tmp" | grep -q 'Студент И.И.'; then
+          _v_put OK "Приложение отдаёт восстановленную запись с реальной фамилией студента"
+        else
+          _v_put FAIL "Проверьте ответ http://192.168.1.1/ и замену 'Студент И.И.' на реальную фамилию"
+        fi
+      elif [[ -d /home/sshuser/backups/app1 ]] && [[ -n "$(ls -A /home/sshuser/backups/app1 2>/dev/null)" ]]; then
+        _v_put OK "Роль srv2: артефакты резервной копии в /home/sshuser/backups/app1 сохранены"
       else
-        if [[ -d /home/sshuser/backups/app1 ]]; then _v_put OK "Роль Backup-server: резервная копия в /home/sshuser/backups/app1 сохранена"; else _v_put INFO "Проверьте состояние на App-server или Backup-server"; fi
+        if curl -s http://192.168.1.1/ 2>/dev/null | grep -q '<p>1:'; then _v_put OK "Роль client: восстановленная запись открывается по сети"; else _v_put FAIL "http://192.168.1.1/ не отдаёт запись приложения"; fi
       fi
       ;;
 
     23)
+      if [[ "$host_short" =~ ^(srv|client)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv (Mon-server) или client (2-й узел/клиент), сейчас: $host_cur"; fi
       if systemctl is-active --quiet prometheus-node-exporter 2>/dev/null; then _v_put OK "Агент prometheus-node-exporter (:9100) активен"; else _v_put FAIL "prometheus-node-exporter не запущен"; fi
       if systemctl is-active --quiet prometheus 2>/dev/null; then
         _v_put OK "Сервер Prometheus (:9090) активен"
-        if promtool check config /etc/prometheus/prometheus.yml >/dev/null 2>&1; then _v_put OK "Конфигурация prometheus.yml валидна"; else _v_put FAIL "Ошибка promtool check config"; fi
-        if [[ -f /etc/prometheus/alerts.yml ]] && promtool check rules /etc/prometheus/alerts.yml >/dev/null 2>&1; then _v_put OK "Файл пороговых правил alerts.yml валиден"; else _v_put FAIL "Нет или ошибка в /etc/prometheus/alerts.yml"; fi
+        if promtool check config /etc/prometheus/prometheus.yml >/dev/null 2>&1 && [[ -f /etc/prometheus/alerts.yml ]] && promtool check rules /etc/prometheus/alerts.yml >/dev/null 2>&1; then
+          _v_put OK "Конфигурация prometheus.yml и правила alerts.yml валидны"
+        else
+          _v_put FAIL "Ошибка promtool check config / rules"
+        fi
+      else
+        if curl -sL http://192.168.1.1:9090/graph 2>/dev/null | grep -qi 'Prometheus'; then _v_put OK "С клиента открывается панель http://192.168.1.1:9090/graph"; else _v_put FAIL "Панель http://192.168.1.1:9090/graph недоступна с клиента"; fi
       fi
       ;;
 
     24)
-      if command -v tcpdump >/dev/null 2>&1 && command -v iftop >/dev/null 2>&1; then _v_put OK "Утилиты tcpdump и iftop установлены"; else _v_put INFO "На этом узле установлены не все утилиты мониторинга (проверьте сервер)"; fi
-      if [[ -f /tmp/incident.pcap ]]; then
-        if [[ $(wc -c < /tmp/incident.pcap 2>/dev/null) -gt 24 ]]; then _v_put OK "Дамп инцидента /tmp/incident.pcap записан и содержит пакеты"; else _v_put FAIL "Файл /tmp/incident.pcap пуст (используйте флаг -U)"; fi
+      if [[ "$host_short" =~ ^(srv|client)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv или client (сейчас: $host_cur)"; fi
+      if command -v tcpdump >/dev/null 2>&1 && command -v iftop >/dev/null 2>&1; then _v_put OK "Утилиты мониторинга tcpdump и iftop установлены"; else _v_put FAIL "Установите tcpdump и iftop на этом узле"; fi
+      if command -v dig >/dev/null 2>&1 && [[ "$(dig +time=1 +tries=1 @192.168.1.1 web.lab.test A +short 2>/dev/null)" == "192.168.1.1" ]]; then
+        _v_put OK "Учебный DNS 192.168.1.1 разрешает web.lab.test -> 192.168.1.1"
       else
-        _v_put INFO "Файл /tmp/incident.pcap ещё не создан"
+        _v_put FAIL "DNS 192.168.1.1 не разрешает web.lab.test (проверьте dnsmasq на srv)"
+      fi
+      if curl -s -o /dev/null -w '%{http_code}' http://192.168.1.1 2>/dev/null | grep -qx '200'; then _v_put OK "HTTP-обмен с http://192.168.1.1 работает (код 200)"; else _v_put FAIL "Веб-сервис http://192.168.1.1 сейчас остановлен (не забудьте systemctl start nginx!)"; fi
+      if [[ -f /tmp/incident.pcap && $(wc -c < /tmp/incident.pcap 2>/dev/null) -gt 44 ]]; then
+        _v_put OK "Файл захвата /tmp/incident.pcap валиден (> 44 байт)"
+      else
+        _v_put FAIL "На этом узле нет непустого /tmp/incident.pcap (> 44 байт, обязательно записать на client!)"
       fi
       ;;
 
     25)
-      if systemctl is-active --quiet ssh 2>/dev/null; then _v_put OK "Служба OpenSSH активна"; else _v_put INFO "sshd не запущен локально (клиентский узел)"; fi
+      if [[ "$host_short" =~ ^(srv|client)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv или client (сейчас: $host_cur)"; fi
       if systemctl is-active --quiet fail2ban 2>/dev/null; then
-        _v_put OK "Служба Fail2ban активна"
-        if fail2ban-client status sshd >/dev/null 2>&1; then _v_put OK "Jail sshd в Fail2ban включён и отслеживает журнал"; else _v_put FAIL "Jail sshd не активен"; fi
+        _v_put OK "Роль srv: служба Fail2ban активна"
+        v_tmp=$(fail2ban-client status sshd 2>/dev/null || true)
+        if [[ -n "$v_tmp" ]] && [[ "$(fail2ban-client get sshd maxretry 2>/dev/null)" -gt 0 ]] && [[ "$(fail2ban-client get sshd bantime 2>/dev/null)" -gt 0 ]]; then
+          _v_put OK "Jail sshd активен (maxretry=$(fail2ban-client get sshd maxretry 2>/dev/null), bantime=$(fail2ban-client get sshd bantime 2>/dev/null) с)"
+        else
+          _v_put FAIL "Jail sshd не активен или некорректны maxretry/bantime"
+        fi
+        if echo "$v_tmp" | grep -Eq 'Total banned:[[:space:]]*[1-9]'; then _v_put OK "Срабатывание блокировки в jail sshd зафиксировано"; else _v_put INFO "Пока Total banned: 0 (выполните 3-4 неверных входа с 192.168.1.22)"; fi
+      else
+        if timeout 3 bash -c '</dev/tcp/192.168.1.1/22' 2>/dev/null; then _v_put OK "Роль client: порт SSH 192.168.1.1:22 доступен с основного адреса клиента"; else _v_put FAIL "Основной IP клиента заблокирован или 192.168.1.1:22 недоступен!"; fi
       fi
       ;;
 
     26)
+      if [[ "$host_short" =~ ^(srv|client)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv или client (сейчас: $host_cur)"; fi
       if systemctl is-active --quiet chrony 2>/dev/null; then _v_put OK "Служба chrony активна"; else _v_put FAIL "Служба chrony не запущена"; fi
-      if grep -q '^allow ' /etc/chrony/chrony.conf 2>/dev/null; then _v_put OK "Роль NTP-сервера: директива allow задана"; fi
-      if chronyc tracking 2>/dev/null | grep -q 'Leap status     : Normal'; then _v_put OK "Синхронизация времени активна (Leap status: Normal)"; else _v_put INFO "Узел пока не синхронизирован (или смоделирован обрыв связи)"; fi
+      if grep -q '^allow ' /etc/chrony/chrony.conf 2>/dev/null; then
+        if chronyc -n accheck 192.168.1.2 2>/dev/null | grep -qi '208 Access allowed' && chronyc -n accheck 192.168.2.10 2>/dev/null | grep -qi '209 Access denied'; then
+          _v_put OK "Роль srv: chronyc accheck подтверждает 208 allowed (192.168.1.2) и 209 denied (192.168.2.10)"
+        else
+          _v_put FAIL "chronyc -n accheck не подтвердил разделение доступа (проверьте allow 192.168.1.0/24)"
+        fi
+      else
+        if chronyc -n sources 2>/dev/null | grep -Eq '^\^[\*\+][[:space:]]+192\.168\.1\.1[[:space:]]' && chronyc -n tracking 2>/dev/null | grep -qi '^Leap status[[:space:]]*:[[:space:]]*Normal'; then
+          _v_put OK "Роль client: выбран источник 192.168.1.1 (^* / ^+) и Leap status: Normal"
+        else
+          _v_put FAIL "Клиент не синхронизирован с 192.168.1.1 (выполните chronyc burst 4/4 после запуска сервера!)"
+        fi
+      fi
       ;;
 
     27)
-      if systemctl is-active --quiet nginx 2>/dev/null; then _v_put OK "Веб-служба nginx активна"; else _v_put FAIL "Веб-служба nginx остановлена"; fi
-      if [[ -x /usr/local/bin/check_web.sh ]]; then _v_put OK "Скрипт /usr/local/bin/check_web.sh создан и исполняемый (+x)"; else _v_put FAIL "Нет исполняемого /usr/local/bin/check_web.sh"; fi
-      if systemctl is-active --quiet web-check.timer 2>/dev/null; then _v_put OK "Таймер systemd web-check.timer активен"; else _v_put FAIL "Таймер web-check.timer не запущен"; fi
-      if [[ -s /var/log/web_status.log ]]; then _v_put OK "Файл отчёта /var/log/web_status.log обновляется"; else _v_put FAIL "Файл /var/log/web_status.log пуст или отсутствует"; fi
+      if systemctl is-active --quiet nginx 2>/dev/null && ! grep -qi 'Welcome to nginx!' /var/www/html/index.html 2>/dev/null; then
+        _v_put OK "Веб-служба nginx активна и отдаёт страницу студента"
+      else
+        _v_put FAIL "Проверьте запуск nginx и замену стандартной страницы /var/www/html/index.html"
+      fi
+      if [[ -x /usr/local/bin/check_web.sh ]]; then _v_put OK "Сценарий /usr/local/bin/check_web.sh исполняемый (+x)"; else _v_put FAIL "Нет исполняемого /usr/local/bin/check_web.sh"; fi
+      if systemctl is-active --quiet web-check.timer 2>/dev/null && systemctl show -p ExecStart --value web-check.service 2>/dev/null | grep -q 'check_web.sh'; then
+        _v_put OK "Таймер web-check.timer активен и связан с check_web.sh"
+      else
+        _v_put FAIL "Проверьте активность web-check.timer и ExecStart в web-check.service"
+      fi
+      if [[ -s /var/log/web_status.log && $(wc -l < /var/log/web_status.log 2>/dev/null) -ge 2 ]]; then
+        _v_put OK "Отчёт /var/log/web_status.log содержит минимум 2 записи с метками времени"
+      else
+        _v_put FAIL "В /var/log/web_status.log меньше 2 записей"
+      fi
       ;;
 
     28)
-      if ip link show gre1 >/dev/null 2>&1; then
-        _v_put OK "Туннель gre1 создан ($(ip link show gre1 | grep -o 'mtu [0-9]*'))"
+      if [[ "$host_short" =~ ^(rtr1|rtr2)$ ]]; then _v_put OK "Hostname узла корректен: $host_cur"; else _v_put FAIL "Задайте hostname rtr1 (1-й узел) или rtr2 (2-й узел), сейчас: $host_cur"; fi
+      if ip link show gre1 2>/dev/null | grep -q 'UP' && ip route get 10.10.10.2 2>/dev/null | grep -q 'dev gre1'; then
+        _v_put OK "Туннель gre1 UP, маршрут к 10.10.10.2 идёт через gre1 ($(ip link show gre1 | grep -o 'mtu [0-9]*'))"
       else
-        _v_put FAIL "Туннель gre1 не найден"
+        _v_put INFO "Проверьте gre1 UP и маршрут к 10.10.10.2 (на rtr1)"
       fi
-      if ip link show ipip1 >/dev/null 2>&1; then
-        _v_put OK "Туннель ipip1 создан ($(ip link show ipip1 | grep -o 'mtu [0-9]*'))"
+      if ip link show ipip1 2>/dev/null | grep -q 'UP' && ip route get 10.20.20.2 2>/dev/null | grep -q 'dev ipip1'; then
+        _v_put OK "Туннель ipip1 UP, маршрут к 10.20.20.2 идёт через ipip1 ($(ip link show ipip1 | grep -o 'mtu [0-9]*'))"
       else
-        _v_put FAIL "Туннель ipip1 не найден"
+        _v_put INFO "Проверьте ipip1 UP и маршрут к 10.20.20.2 (на rtr1)"
       fi
       ;;
 
     29)
+      if [[ "$host_short" =~ ^(srv|client)$ ]]; then _v_put OK "Hostname совместим с detect_role: $host_cur"; else _v_put FAIL "Задайте hostname srv.college.test или client.college.test (не dc1/cli1! сейчас: $host_cur)"; fi
       if systemctl is-active --quiet samba-ad-dc 2>/dev/null; then
         _v_put OK "Контроллер домена samba-ad-dc (COLLEGE.TEST) активен"
+        if samba-tool ou list 2>/dev/null | grep -Eiq '^OU=students(,|$)'; then _v_put OK "Подразделение OU=students создано"; else _v_put FAIL "OU=students не найдено в samba-tool ou list"; fi
+        v_tmp=$(samba-tool user show student1 2>/dev/null || true)
+        if echo "$v_tmp" | grep -iq '^displayName:'; then
+          _v_put OK "У первой записи (student1) заполнен атрибут displayName (проверьте реальную фамилию + 9САД-2.24!)"
+        else
+          _v_put FAIL "У записи student1 отсутствует displayName (пересоздайте с --given-name и --surname!)"
+        fi
+        if samba-tool user show outsider1 >/dev/null 2>&1; then _v_put OK "Вторая доменная запись (outsider1) создана"; else _v_put FAIL "Вторая запись outsider1 не найдена"; fi
         if samba-tool group list 2>/dev/null | grep -qx 'lab_9sad224'; then _v_put OK "Доменная группа lab_9sad224 создана"; else _v_put FAIL "Группа lab_9sad224 не найдена"; fi
-        if grep -q '^\[lab_9sad224\]' /etc/samba/smb.conf 2>/dev/null; then _v_put OK "Общий ресурс [lab_9sad224] настроен в smb.conf"; else _v_put FAIL "Шара [lab_9sad224] не найдена в smb.conf"; fi
-        if [[ -d /srv/lab_9sad224 && "$(stat -c '%G' /srv/lab_9sad224 2>/dev/null)" != "root" ]]; then _v_put OK "Группа ФС на /srv/lab_9sad224 выдана через wbinfo/chgrp"; else _v_put FAIL "На /srv/lab_9sad224 осталась группа root"; fi
+        if grep -q '^\[lab_9sad224\]' /etc/samba/smb.conf 2>/dev/null && [[ -d /srv/lab_9sad224 && "$(stat -c '%G' /srv/lab_9sad224 2>/dev/null)" != "root" ]]; then
+          _v_put OK "Шара [lab_9sad224] и права ФС на /srv/lab_9sad224 настроены"
+        else
+          _v_put FAIL "Проверьте [lab_9sad224] в smb.conf и chgrp на /srv/lab_9sad224"
+        fi
       else
-        if systemctl is-active --quiet sssd 2>/dev/null; then _v_put OK "Клиентская служба SSSD активна"; else _v_put FAIL "Ни samba-ad-dc, ни sssd не запущены"; fi
-        if id student1@college.test >/dev/null 2>&1; then _v_put OK "Пользователь student1@college.test разрешается через SSSD"; else _v_put FAIL "id student1@college.test не найден"; fi
+        if command -v dig >/dev/null 2>&1 && [[ -n "$(dig +time=1 +tries=1 SRV _ldap._tcp.dc._msdcs.college.test +short 2>/dev/null)" && -n "$(dig +time=1 +tries=1 SRV _kerberos._tcp.college.test +short 2>/dev/null)" ]]; then
+          _v_put OK "Клиент видит SRV-записи _ldap._tcp.dc._msdcs.college.test и _kerberos._tcp.college.test"
+        else
+          _v_put FAIL "Не разрешаются SRV-записи домена college.test (проверьте /etc/resolv.conf)"
+        fi
+        if systemctl is-active --quiet sssd 2>/dev/null && { getent -s sss passwd student1 >/dev/null 2>&1 || getent -s sss passwd student1@college.test >/dev/null 2>&1; }; then
+          _v_put OK "Доменная запись student1 разрешается через getent -s sss"
+        else
+          _v_put FAIL "SSSD не запущен или getent -s sss passwd student1 не возвращает запись"
+        fi
       fi
       ;;
 
     30)
+      if [[ "$host_short" =~ ^(control|srv)$ ]]; then _v_put OK "Hostname роли корректен: $host_cur"; else _v_put FAIL "Задайте hostname control (Ansible) или srv (Web-server), сейчас: $host_cur"; fi
       if command -v ansible-playbook >/dev/null 2>&1; then
-        _v_put OK "Роль Control: Ansible установлен"
-        if [[ -s "$HOME/ansible-upd/update_web.yml" ]]; then _v_put OK "Playbook ~/ansible-upd/update_web.yml создан"; else _v_put FAIL "Нет ~/ansible-upd/update_web.yml"; fi
-        if curl -s -o /dev/null -w '%{http_code}' http://192.168.1.2 2>/dev/null | grep -qx '200'; then _v_put OK "Веб-сервер 192.168.1.2 отвечает HTTP 200"; else _v_put FAIL "Веб-сервер 192.168.1.2 не возвращает HTTP 200"; fi
+        _v_put OK "Роль control: Ansible установлен"
+        if [[ -s "$HOME/ansible-upd/update_web.yml" && -s "$HOME/ansible-upd/inventory.ini" ]]; then _v_put OK "Материалы ~/ansible-upd/inventory.ini и update_web.yml созданы"; else _v_put FAIL "Нет ~/ansible-upd/inventory.ini или update_web.yml"; fi
+        v_tmp=$(curl -s http://192.168.1.2 2>/dev/null || true)
+        if [[ -n "$v_tmp" ]] && ! echo "$v_tmp" | grep -qi 'Welcome to nginx!' && ! echo "$v_tmp" | grep -q 'Студент И.И.'; then
+          _v_put OK "Веб-сервер 192.168.1.2 отвечает кастомной страницей с реальной фамилией"
+        else
+          _v_put FAIL "Проверьте ответ http://192.168.1.2 и замену 'Студент И.И.' на реальную фамилию"
+        fi
       else
-        if systemctl is-active --quiet nginx 2>/dev/null; then _v_put OK "Роль Web-server: служба nginx активна"; else _v_put FAIL "Служба nginx не запущена"; fi
-        if [[ -s /var/log/apt/history.log ]]; then _v_put OK "Журнал /var/log/apt/history.log доступен"; else _v_put FAIL "Журнал APT не найден"; fi
+        if systemctl is-active --quiet nginx 2>/dev/null; then _v_put OK "Роль srv: служба nginx активна"; else _v_put FAIL "Служба nginx не запущена"; fi
+        if awk '$3=="upgrade" && $5!="<none>" && $6!="<none>" && $5!=$6 {found=1; exit} END{exit !found}' /var/log/dpkg.log /var/log/dpkg.log.1 2>/dev/null; then
+          _v_put OK "В /var/log/dpkg.log подтверждена реальная запись upgrade со сменой версии"
+        else
+          _v_put FAIL "В /var/log/dpkg.log пока нет строки upgrade (откатите 1 пакет и запустите update_web.yml)"
+        fi
       fi
       ;;
   esac
