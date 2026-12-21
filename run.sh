@@ -650,20 +650,23 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР srv — 192.168.1.1] 1. Hostname и статический IP на ens3 (/etc/network/interfaces)
+# [СЕРВЕР srv — 192.168.1.1] 1. Hostname и статический IP на ens3 + инет на ens4 (/etc/network/interfaces)
 hostnamectl set-hostname srv
 nano /etc/network/interfaces
-# Вписать для ens3:
+# Вписать (если ens3 уже есть — заменить):
 #   auto ens3
 #   iface ens3 inet static
-#   address 192.168.1.1/24
+#       address 192.168.1.1/24
+#   auto ens4
+#   iface ens4 inet dhcp
 systemctl restart networking
+ifup --force ens3
 ip -br a
 
-# [СЕРВЕР srv — 192.168.1.1] 2. Установка и настройка dnsmasq
+# [СЕРВЕР srv — 192.168.1.1] 2. Установка и настройка dnsmasq (nano -w отключает перенос длинных строк!)
 apt update && apt install -y dnsmasq
 cp /etc/dnsmasq.conf /etc/dnsmasq.conf.bak
-nano /etc/dnsmasq.conf
+nano -w /etc/dnsmasq.conf
 # Вписать в файл:
 #   interface=ens3
 #   bind-interfaces
@@ -685,6 +688,7 @@ nano /etc/network/interfaces
 #   auto ens3
 #   iface ens3 inet dhcp
 systemctl restart networking
+ip addr flush dev ens3 && dhcpcd -k ens3 2>/dev/null; dhcpcd ens3
 ip -br a && ip route && cat /etc/resolv.conf
 
 # [СЕРВЕР srv — 192.168.1.1] 4. Сохранение сведений о первичной аренде из пула
@@ -699,7 +703,7 @@ EOF
 ip link show ens3 | grep ether
 
 # [СЕРВЕР srv — 192.168.1.1] 2. Резервирование IP .50 вне пула .100-.150 (срок 12h, НЕ infinite!)
-nano /etc/dnsmasq.conf
+nano -w /etc/dnsmasq.conf
 # Добавить в конец (ОБЯЗАТЕЛЬНО подставить реальный MAC клиента, срок 12h сохраняет флаг dynamic!):
 #   dhcp-host=50:00:00:02:00:00,client,192.168.1.50,12h
 dnsmasq --test
@@ -707,8 +711,11 @@ systemctl stop dnsmasq
 truncate -s 0 /var/lib/misc/dnsmasq.leases
 systemctl start dnsmasq
 
-# [КЛИЕНТ client] 3. Обновление аренды и проверка признака dynamic
-systemctl restart networking
+# [КЛИЕНТ client] 3. Обновление аренды (сброс старых IP + dhcpcd) и проверка признака dynamic
+dhcpcd -k ens4 2>/dev/null
+dhcpcd -k ens3 2>/dev/null
+ip addr flush dev ens3
+dhcpcd ens3
 ip -br a
 ip -j addr show dev ens3 | grep -o '"dynamic":true'
 
