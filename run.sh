@@ -1352,12 +1352,18 @@ EOF
     10)
       echo "--- ЗАДАНИЕ 10: Динамическая маршрутизация OSPF (FRR) и резервный путь ---"
       echo "Машины: 3 шт. (Debian 13, FRR) — rtr1 (lo 10.255.0.1), rtr2 (lo 10.255.0.2), rtr3 (lo 10.255.0.3)"
-      echo "Схема: rtr1(ens3)<->rtr2(ens3) [10.0.12.0/30]; rtr1(ens4)<->rtr3(ens3) [10.0.13.0/30]; rtr2(ens4)<->rtr3(ens4) [10.0.23.0/30]"
+      echo "Схема PNETLab (кабели напрямую): rtr1(e0)<->rtr2(e0) [10.0.12.0/30]; rtr1(e1)<->rtr3(e0) [10.0.13.0/30]; rtr2(e1)<->rtr3(e1) [10.0.23.0/30]; все e2(ens5) -> Net (DHCP для apt)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 # [НА ВСЕХ rtr1, rtr2, rtr3] Установка FRR, traceroute и включение IP forwarding
-apt update && apt install -y frr traceroute
+# [СЕТЬ в /etc/network/interfaces] Не путай IP! (если дубль — удалить: ip addr del <IP>/30 dev ensX)
+#   rtr1: ens3=10.0.12.1/30, ens4=10.0.13.1/30, ens5=dhcp
+#   rtr2: ens3=10.0.12.2/30, ens4=10.0.23.2/30, ens5=dhcp
+#   rtr3: ens3=10.0.13.2/30, ens4=10.0.23.1/30, ens5=dhcp
+#   После правки: systemctl restart networking && ip -br a
+apt update
+apt install -y frr traceroute
 nano /etc/frr/daemons
 # Поменять строку: ospfd=yes
 nano /etc/sysctl.d/99-ospf.conf
