@@ -1094,7 +1094,7 @@ EOF
     8|08)
       echo "--- ЗАДАНИЕ 08: FreeRADIUS (аутентификация, Reject и два клиента) ---"
       echo "Машины: 3 шт. (Debian 13) — srv (192.168.1.1) + client (192.168.1.2) + client2 (192.168.1.3)"
-      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Схема PNETLab: Add an object -> Network -> Type: Bridge (имя: LAN); все e0 (ens3) -> LAN (192.168.1.0/24), все e1 (ens4) -> Net (DHCP для apt)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1122,7 +1122,7 @@ nano /etc/freeradius/3.0/clients.conf
 #   }
 
 # [СЕРВЕР srv — 192.168.1.1] 2. Добавить тестовую учётную запись в верх файла authorize
-nano /etc/freeradius/3.0/mods-config/files/authorize
+nano -w /etc/freeradius/3.0/mods-config/files/authorize
 # Вписать в самый верх файла:
 #   student1 Cleartext-Password := "RadPass123"
 #       Reply-Message := "Welcome!"
@@ -1132,6 +1132,7 @@ systemctl enable --now freeradius.service
 systemctl restart freeradius.service
 
 # [КЛИЕНТ 1 client — 192.168.1.2] 3. Hostname и проверка успешной аутентификации (Access-Accept)
+# ВАЖНО: если в radtest "No reply" и NAS-IP-Address=10.x.x.x -> выполни ifup --force ens3 на всех ВМ!
 hostnamectl set-hostname client
 apt update && apt install -y freeradius-utils
 radtest student1 RadPass123 192.168.1.1 0 SecretClient1
@@ -1141,7 +1142,7 @@ EOF
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [СЕРВЕР srv — 192.168.1.1] 1. Отдельные условия по IP клиентов RADIUS + запрет неизвестных учёток
-nano /etc/freeradius/3.0/mods-config/files/authorize
+nano -w /etc/freeradius/3.0/mods-config/files/authorize
 # Заменить верхние строки на:
 #   student1 Cleartext-Password := "RadPass123", Packet-Src-IP-Address == 192.168.1.2
 #       Reply-Message := "Access granted via client1"
@@ -1180,7 +1181,7 @@ EOF
     9|09)
       echo "--- ЗАДАНИЕ 09: Политика NAP (nftables) и IPsec-туннель strongSwan ---"
       echo "Машины: 3 шт. (Debian 13) — srv (.1) + admin (.2) + limited (.3)"
-      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Схема PNETLab: Add an object -> Network -> Type: Bridge (имя: LAN); все e0 (ens3) -> LAN (192.168.1.0/24), все e1 (ens4) -> Net (DHCP для apt)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -1682,7 +1683,7 @@ EOF
     14)
       echo "--- ЗАДАНИЕ 14: Обратный прокси Nginx (HTTP -> HTTPS с учебным CA и SAN) ---"
       echo "Машины: 3 шт. (Debian 13) — Backend srv1 (.1:8080) + Proxy srv2 (.2) + Client client (.3)"
-      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Схема PNETLab: Add an object -> Network -> Type: Bridge (имя: LAN); все e0 (ens3) -> LAN (192.168.1.0/24), все e1 (ens4) -> Net (DHCP для apt)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -2217,7 +2218,7 @@ EOF
     20)
       echo "--- ЗАДАНИЕ 20: Межсетевой экран nftables (policy drop, SSH и логирование) ---"
       echo "Машины: 3 шт. (Debian 13) — srv (.1) + admin (.2) + limited (.3)"
-      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Схема PNETLab: Add an object -> Network -> Type: Bridge (имя: LAN); все e0 (ens3) -> LAN (192.168.1.0/24), все e1 (ens4) -> Net (DHCP для apt)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
@@ -2399,7 +2400,7 @@ EOF
     22)
       echo "--- ЗАДАНИЕ 22: Аварийное восстановление с 2-го узла и оценка RPO/RTO ---"
       echo "Машины: 3 шт. (Debian 13) — srv1 (192.168.1.1) + srv2 (192.168.1.2) + client (192.168.1.3)"
-      echo "Схема: Все 3 узла (ens3) -> общий Linux-коммутатор (192.168.1.0/24); для apt — 2-й интерфейс в NAT/Cloud"
+      echo "Схема PNETLab: Add an object -> Network -> Type: Bridge (имя: LAN); все e0 (ens3) -> LAN (192.168.1.0/24), все e1 (ens4) -> Net (DHCP для apt)"
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
