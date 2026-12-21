@@ -460,6 +460,7 @@ nano /etc/network/interfaces
 #   auto ens4
 #   iface ens4 inet dhcp
 systemctl restart networking
+ifup --force ens3
 ip -br a && hostnamectl
 
 # [КЛИЕНТ client — 192.168.1.2] 2. Настройка сети, hostname и проверка доступности сервера
@@ -472,6 +473,8 @@ nano /etc/network/interfaces
 #   auto ens4
 #   iface ens4 inet dhcp
 systemctl restart networking
+ifup --force ens3
+ip -br a
 nano /etc/hosts
 # Добавить строки:
 #   127.0.1.1 client
@@ -524,8 +527,20 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР srv — 192.168.1.1] 1. Hostname, установка BIND9 и создание прямой зоны lab.test
+# [СЕРВЕР srv — 192.168.1.1] 0. Базовая сеть (на свежей ВМ: ens3 статика + ens4 инет) и hostname
 hostnamectl set-hostname srv
+nano /etc/network/interfaces
+# Вписать (если ens3 уже есть — заменить):
+#   auto ens3
+#   iface ens3 inet static
+#       address 192.168.1.1/24
+#   auto ens4
+#   iface ens4 inet dhcp
+systemctl restart networking
+ifup --force ens3
+ip -br a
+
+# [СЕРВЕР srv — 192.168.1.1] 1. Установка BIND9 и создание прямой зоны lab.test
 apt update && apt install -y bind9 bind9-utils dnsutils
 
 nano /etc/bind/named.conf.options
@@ -561,13 +576,23 @@ nano /etc/bind/db.lab.test
 
 named-checkconf
 named-checkzone lab.test /etc/bind/db.lab.test
-systemctl enable --now named && systemctl reload named
+systemctl enable --now named && systemctl restart named
 
-# [КЛИЕНТ client — 192.168.1.2] 2. Системный резолвер и проверка авторитетного разрешения имён
+# [КЛИЕНТ client — 192.168.1.2] 2. Сеть, hostname, системный резолвер и проверка DNS
 hostnamectl set-hostname client
+nano /etc/network/interfaces
+# Вписать (если ens3 уже есть — заменить):
+#   auto ens3
+#   iface ens3 inet static
+#       address 192.168.1.2/24
+#   auto ens4
+#   iface ens4 inet dhcp
+systemctl restart networking
+ifup --force ens3
+ip -br a && ping -c 2 192.168.1.1
 apt update && apt install -y dnsutils
-nano /etc/resolv.conf
-# Вписать: nameserver 192.168.1.1
+# Важно: DHCP на ens4 может переписать /etc/resolv.conf — прописать 192.168.1.1 после apt!
+echo "nameserver 192.168.1.1" > /etc/resolv.conf
 dig @192.168.1.1 lab.test SOA +norecurse
 dig @192.168.1.1 web.lab.test A +short
 dig @192.168.1.1 files.lab.test A +short
@@ -606,7 +631,7 @@ nano /etc/bind/db.192.168.1
 named-checkconf
 named-checkzone lab.test /etc/bind/db.lab.test
 named-checkzone 1.168.192.in-addr.arpa /etc/bind/db.192.168.1
-systemctl reload named
+systemctl restart named
 
 # [КЛИЕНТ client — 192.168.1.2] 2. Проверка CNAME и авторитетных PTR обоих серверов
 dig @192.168.1.1 www.lab.test CNAME +norecurse
