@@ -453,20 +453,24 @@ hostnamectl set-hostname srv
 nano /etc/hosts
 # Добавить строку: 127.0.1.1 srv
 nano /etc/network/interfaces
-# Вписать для ens3:
+# Вписать для ens3 (если есть 2-й интерфейс ens4 в интернет — дописать auto ens4 / iface ens4 inet dhcp):
 #   auto ens3
 #   iface ens3 inet static
 #   address 192.168.1.1/24
+#   auto ens4
+#   iface ens4 inet dhcp
 systemctl restart networking
 ip -br a && hostnamectl
 
 # [КЛИЕНТ client — 192.168.1.2] 2. Настройка сети, hostname и проверка доступности сервера
 hostnamectl set-hostname client
 nano /etc/network/interfaces
-# Вписать для ens3:
+# Вписать для ens3 (плюс ens4 по DHCP, если подключен интернет):
 #   auto ens3
 #   iface ens3 inet static
 #   address 192.168.1.2/24
+#   auto ens4
+#   iface ens4 inet dhcp
 systemctl restart networking
 nano /etc/hosts
 # Добавить строки:
@@ -489,22 +493,24 @@ ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
 ssh-copy-id student@192.168.1.1
 ssh student@192.168.1.1 "hostname && whoami"
 
-# [СЕРВЕР srv — 192.168.1.1] 3. Запрет парольного входа и прямого входа root по паролю
+# [СЕРВЕР srv — 192.168.1.1] 3. Запрет паролей и LogLevel VERBOSE (обязательно для записи Failed publickey в v1.3!)
 nano /etc/ssh/sshd_config.d/00-hardening.conf
 # Вписать в файл:
 #   PermitRootLogin prohibit-password
 #   PasswordAuthentication no
 #   PubkeyAuthentication yes
 #   KbdInteractiveAuthentication no
+#   LogLevel VERBOSE
 sshd -t && systemctl reload ssh
-sshd -T | grep -E '^(pubkeyauthentication|permitrootlogin|passwordauthentication|kbdinteractiveauthentication) '
+sshd -T | grep -E '^(pubkeyauthentication|permitrootlogin|passwordauthentication|kbdinteractiveauthentication|loglevel) '
 
-# [КЛИЕНТ client — 192.168.1.2] 4. Тест успешного входа по ключу и отказа по паролю
-ssh student@192.168.1.1 "id"
+# [КЛИЕНТ client — 192.168.1.2] 4. Тест отказа левым ключом (пишет Failed publickey) и свежего входа по ключу (в окне 15 мин)
+ssh-keygen -t ed25519 -N "" -f /tmp/badkey
+ssh -o IdentitiesOnly=yes -i /tmp/badkey student@192.168.1.1
 ssh -o PubkeyAuthentication=no root@192.168.1.1
-ssh -o PubkeyAuthentication=no student@192.168.1.1
+ssh student@192.168.1.1 "id"
 
-# [СЕРВЕР srv — 192.168.1.1] 5. Журнал аутентификации (Accepted publickey + Failed/Connection closed)
+# [СЕРВЕР srv — 192.168.1.1] 5. Журнал аутентификации (должны быть и Accepted publickey, и Failed publickey для student!)
 journalctl -u ssh -n 40 --no-pager
 EOF
         echo "Защита: В OpenSSH действует правило first-match, поэтому drop-in называется 00-hardening.conf; перед reload обязательна проверка sshd -t и сверка эффективных параметров через sshd -T."
@@ -2061,7 +2067,7 @@ nano index.html.j2
 #   <p>Хост: {{ inventory_hostname }} ({{ ansible_default_ipv4.address }})</p>
 #   </body></html>
 
-nano deploy_nginx.yml
+nano playbook.yml
 # Вписать в файл:
 #   ---
 #   - name: Deploy Nginx with custom page
@@ -2099,12 +2105,12 @@ nano deploy_nginx.yml
 #           name: nginx
 #           state: reloaded
 
-# Первый запуск (применение) и ВТОРОЙ запуск с сохранением PLAY RECAP (changed=0, failed=0):
-ansible-playbook deploy_nginx.yml
-ansible-playbook deploy_nginx.yml | tee ~/ansible_recap.txt
+# Первый запуск (применение) и ВТОРОЙ запуск с сохранением PLAY RECAP в recap.txt (автопоиск v1.3!):
+ansible-playbook playbook.yml
+ansible-playbook playbook.yml | tee ~/ansible-nginx/recap.txt ~/recap.txt
 curl -s http://192.168.1.2
 EOF
-        echo "Защита: Два отдельных файла (inventory.ini и deploy_nginx.yml), узел node1 (не localhost). При повторном запуске в ~/ansible_recap.txt фиксируется ok=4, changed=0, failed=0 (идемпотентность)."
+        echo "Защита: Два отдельных файла (inventory.ini и playbook.yml), узел node1 (не localhost). При повторном запуске в recap.txt фиксируется ok=4, changed=0, failed=0 (идемпотентность)."
       fi
       ;;
 
@@ -2497,59 +2503,62 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [СЕРВЕР srv — 192.168.1.1] 1. Hostname srv, настройка SSH и учётных записей
+# [СЕРВЕР srv — 192.168.1.1] 1. Hostname srv, SSH с LogLevel VERBOSE (обязательно для v1.3!) и пользователь user1
 hostnamectl set-hostname srv
 apt update && apt install -y openssh-server fail2ban
 useradd -m -s /bin/bash user1
-useradd -m -s /bin/bash testfail
 passwd user1   # ввести пароль: Pass123!
-passwd testfail   # ввести пароль: Secret999!
-systemctl enable --now ssh
+nano /etc/ssh/sshd_config.d/00-verbose.conf
+# Вписать в файл:
+#   LogLevel VERBOSE
+sshd -t && systemctl enable --now ssh && systemctl reload ssh
 
-# [КЛИЕНТ client — 192.168.1.2] 2. Hostname client, успешный вход по ключу и неверная попытка входа
+# [КЛИЕНТ client — 192.168.1.2] 2. Hostname client, вход по ключу и 2 отказа левым ключом для того же user1
 hostnamectl set-hostname client
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
 ssh-copy-id user1@192.168.1.1
 ssh user1@192.168.1.1 "whoami"
-ssh -o PubkeyAuthentication=no testfail@192.168.1.1
+ssh-keygen -t ed25519 -N "" -f /tmp/badkey
+ssh -o IdentitiesOnly=yes -i /tmp/badkey -o BatchMode=yes user1@192.168.1.1
+ssh -o IdentitiesOnly=yes -i /tmp/badkey -o BatchMode=yes user1@192.168.1.1
 
-# [СЕРВЕР srv — 192.168.1.1] 3. Поиск успешных и неуспешных событий в журнале SSH
-journalctl -u ssh -n 25 --no-pager
+# [СЕРВЕР srv — 192.168.1.1] 3. Поиск Accepted publickey и >=2 Failed publickey для user1 в журнале SSH
+journalctl -u ssh -n 30 --no-pager
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-# [СЕРВЕР srv — 192.168.1.1] 1. Настройка jail sshd в Fail2ban (systemd journal + nftables)
+# [СЕРВЕР srv — 192.168.1.1] 1. Настройка jail sshd в Fail2ban (bantime = 60 с для быстрого Ban -> Unban в v1.3!)
 nano /etc/fail2ban/jail.local
 # Вписать:
 #   [sshd]
 #   enabled = true
 #   port = ssh
 #   backend = systemd
+#   mode = aggressive
 #   maxretry = 3
 #   findtime = 10m
-#   bantime = 5m
+#   bantime = 60
 
 systemctl enable --now fail2ban
 systemctl restart fail2ban
 fail2ban-client status sshd
 
-# [КЛИЕНТ client — 192.168.1.2] 2. Тест бана с доп. IP .22 (основной IP .2 остаётся рабочим для проверки!)
-ip addr add 192.168.1.22/24 dev ens3
-# Ввести неверный пароль 3-4 раза подряд:
-ssh -b 192.168.1.22 -o PubkeyAuthentication=no testfail@192.168.1.1
-# Проверка: .22 заблокирован, а штатный вход по ключу с .2 продолжает работать!
-ssh -b 192.168.1.22 -o ConnectTimeout=3 user1@192.168.1.1
+# [КЛИЕНТ client — 192.168.1.2] 2. Вызов бана с 192.168.1.2 (4 отказа), проверка блокировки и ожидание Unban (65 с)
+for i in 1 2 3 4; do ssh -o IdentitiesOnly=yes -i /tmp/badkey -o BatchMode=yes user1@192.168.1.1; done
+# Проверка: во время бана соединение блокируется (Connection refused / timeout):
+ssh -o ConnectTimeout=3 user1@192.168.1.1 "id"
+# Ждём автоматического снятия бана (bantime = 60 с -> в логе появится Unban 192.168.1.2!):
+sleep 65
 ssh user1@192.168.1.1 "id"
 
-# [СЕРВЕР srv — 192.168.1.1] 3. Подтверждение блокировки в Fail2ban, nftables и журналах
+# [СЕРВЕР srv — 192.168.1.1] 3. Подтверждение Ban + Unban (60 с) и отказов SSH в журналах
 fail2ban-client status sshd
-nft list ruleset
-tail -n 25 /var/log/fail2ban.log
+grep -E 'Ban|Unban' /var/log/fail2ban.log | tail -n 10
 journalctl -u fail2ban -n 20 --no-pager
 EOF
-        echo "Защита: Fail2ban читает systemd-journald (backend = systemd) и после 3 ошибок за 10 мин помещает IP .22 в набор @addr-set-sshd (nftables) на 5 мин (300 с), не блокируя штатный адрес клиента .2."
+        echo "Защита: Fail2ban (backend = systemd, mode = aggressive) после 3 отказов SSH банит 192.168.1.2 на 60 с, а через 60 с снимает бан (Unban). В логах зафиксированы Accepted publickey, >=2 Failed publickey, Ban и Unban с совпадением bantime."
       fi
       ;;
 
@@ -2909,7 +2918,7 @@ nano inventory.ini
 #   srv ansible_host=192.168.1.2 ansible_user=sshuser
 ansible webservers -m ping
 
-nano update_web.yml
+nano playbook.yml
 # Вписать в файл (grub-pc hold защищает ВМ PNETLab, а upgrade: safe гарантирует записи upgrade в dpkg.log!):
 #   ---
 #   - name: Update packages and verify web service
@@ -2945,14 +2954,14 @@ nano update_web.yml
 #           url: http://127.0.0.1/
 #           status_code: 200
 
-ansible-playbook update_web.yml | tee ~/ansible_upgrade.txt
+ansible-playbook playbook.yml | tee ~/ansible-upd/recap.txt ~/recap.txt
 curl -s http://192.168.1.2
 
 # [WEB-SERVER srv — 192.168.1.2] 2. Контроль реальной строки upgrade в /var/log/dpkg.log и истории APT
 grep ' upgrade ' /var/log/dpkg.log | tail -n 15
 # (Если ВМ уже была полностью обновлена заранее и строк upgrade нет: на srv посмотреть старую версию в
 #  apt-cache madison curl openssl nginx, откатить 1 пакет apt install -y --allow-downgrades <пакет>=<старая_версия>
-#  и повторно запустить ansible-playbook update_web.yml на control!)
+#  и повторно запустить ansible-playbook playbook.yml на control!)
 tail -n 30 /var/log/apt/history.log
 EOF
         echo "Защита: В /var/log/dpkg.log фиксируется переход upgrade <пакет> <старая> <новая>. План отката: 1) узнать прежнюю версию в /var/log/apt/history.log; 2) проверить apt-cache policy; 3) apt install <пакет>=<версия> --allow-downgrades; 4) рестарт nginx и тест HTTP 200."
@@ -3315,7 +3324,7 @@ _comp_util_verify() {
   ip_cur=$(ip -o -4 addr show dev "$_comp_cfg_if" 2>/dev/null | awk '{print $4}' | head -n1)
   [[ -z "$ip_cur" ]] && ip_cur="нет IP"
 
-  out+="--- САМОПРОВЕРКА КОМПЛЕКСА #${raw_num} (зеркало proverka_biletov.py v1.2) ---"$'\n'
+  out+="--- САМОПРОВЕРКА КОМПЛЕКСА #${raw_num} (зеркало proverka_biletov.py v1.3) ---"$'\n'
   out+="Машина: ${host_cur} (роль hostname: ${host_short}) | LAN (${_comp_cfg_if}): ${ip_cur}"$'\n'
   out+=""$'\n'
 
@@ -3346,12 +3355,17 @@ _comp_util_verify() {
         _v_put OK "Служба ssh.service активна (сервер)"
         if id student >/dev/null 2>&1 && [[ -s /home/student/.ssh/authorized_keys ]]; then _v_put OK "Пользователь student и authorized_keys готовы"; else _v_put FAIL "Проверьте пользователя student и /home/student/.ssh/authorized_keys"; fi
         v_tmp=$(sshd -T 2>/dev/null || true)
-        if echo "$v_tmp" | grep -q '^pubkeyauthentication yes' && echo "$v_tmp" | grep -Eq '^permitrootlogin (no|prohibit-password|without-password)' && echo "$v_tmp" | grep -q '^passwordauthentication no'; then
-          _v_put OK "sshd -T: PubkeyAuthentication=yes, парольный вход и root по паролю закрыты"
+        if echo "$v_tmp" | grep -q '^pubkeyauthentication yes' && echo "$v_tmp" | grep -Eq '^permitrootlogin (no|prohibit-password|without-password)' && echo "$v_tmp" | grep -q '^passwordauthentication no' && echo "$v_tmp" | grep -q '^loglevel verbose'; then
+          _v_put OK "sshd -T: ключи включены, пароли закрыты, LogLevel=VERBOSE"
         else
-          _v_put FAIL "sshd -T не подтвердил ключи и запрет паролей (проверьте 00-hardening.conf)"
+          _v_put FAIL "sshd -T не подтвердил ключи, запрет паролей или LogLevel VERBOSE (проверьте 00-hardening.conf)"
         fi
-        if journalctl -u ssh -n 80 --no-pager 2>/dev/null | grep -q 'Accepted publickey'; then _v_put OK "В журнале SSH зафиксирован вход по ключу (Accepted publickey)"; else _v_put INFO "В журнале SSH пока нет записи Accepted publickey"; fi
+        v_tmp2=$(journalctl -u ssh -n 120 --no-pager 2>/dev/null || true)
+        if echo "$v_tmp2" | grep -q 'Accepted publickey' && echo "$v_tmp2" | grep -Eq 'Failed (publickey|password|none)'; then
+          _v_put OK "В журнале SSH есть и Accepted publickey, и Failed (для v1.3 2.06)"
+        else
+          _v_put FAIL "В журнале SSH нужны И Accepted publickey, И Failed publickey (стукнитесь левым ключом /tmp/badkey при LogLevel VERBOSE)"
+        fi
       else
         if [[ -s "$HOME/.ssh/id_ed25519" ]]; then _v_put OK "Клиентский ключ ~/.ssh/id_ed25519 создан"; else _v_put FAIL "Нет ни активного sshd, ни клиентского ключа ~/.ssh/id_ed25519"; fi
         if ping -c 1 -W 1 192.168.1.1 >/dev/null 2>&1; then _v_put OK "Сервер 192.168.1.1 отвечает на ICMP"; else _v_put FAIL "Нет ответа ping от 192.168.1.1"; fi
@@ -3699,15 +3713,15 @@ _comp_util_verify() {
       if [[ "$host_short" =~ ^(control|srv)$ ]]; then _v_put OK "Hostname роли корректен: $host_cur"; else _v_put FAIL "Задайте hostname control (узел управления) или srv (управляемый), сейчас: $host_cur"; fi
       if command -v ansible-playbook >/dev/null 2>&1; then
         _v_put OK "Роль control: Ansible установлен"
-        if [[ -s "$HOME/ansible-nginx/inventory.ini" && -s "$HOME/ansible-nginx/deploy_nginx.yml" ]] && ! grep -Eq '^[[:space:]]*(localhost|127\.0\.0\.1)' "$HOME/ansible-nginx/inventory.ini" 2>/dev/null; then
-          _v_put OK "Отдельные файлы inventory.ini (не localhost) и deploy_nginx.yml подготовлены"
+        if [[ -s "$HOME/ansible-nginx/inventory.ini" && -s "$HOME/ansible-nginx/playbook.yml" ]] && ! grep -Eq '^[[:space:]]*(localhost|127\.0\.0\.1)' "$HOME/ansible-nginx/inventory.ini" 2>/dev/null; then
+          _v_put OK "Стандартные файлы inventory.ini (не localhost) и playbook.yml подготовлены"
         else
-          _v_put FAIL "Проверьте отдельные файлы ~/ansible-nginx/inventory.ini (не localhost!) и deploy_nginx.yml"
+          _v_put FAIL "Проверьте ~/ansible-nginx/inventory.ini (не localhost!) и playbook.yml"
         fi
-        if [[ -s "$HOME/ansible_recap.txt" ]] && grep -q '^PLAY RECAP' "$HOME/ansible_recap.txt" 2>/dev/null && grep -Eq 'changed=0.*failed=0' "$HOME/ansible_recap.txt" 2>/dev/null; then
-          _v_put OK "Лог повторного запуска ~/ansible_recap.txt содержит PLAY RECAP с changed=0, failed=0"
+        if [[ -s "$HOME/recap.txt" ]] && grep -q '^PLAY RECAP' "$HOME/recap.txt" 2>/dev/null && grep -Eq 'changed=0.*failed=0' "$HOME/recap.txt" 2>/dev/null; then
+          _v_put OK "Лог повторного запуска ~/recap.txt содержит PLAY RECAP с changed=0, failed=0"
         else
-          _v_put FAIL "Сохраните повторный идемпотентный запуск: ansible-playbook deploy_nginx.yml | tee ~/ansible_recap.txt"
+          _v_put FAIL "Сохраните повторный идемпотентный запуск: ansible-playbook playbook.yml | tee ~/ansible-nginx/recap.txt ~/recap.txt"
         fi
         v_tmp=$(curl -s http://192.168.1.2 2>/dev/null || true)
         if echo "$v_tmp" | grep -q 'Ansible' && ! echo "$v_tmp" | grep -q 'Студент И.И.'; then
@@ -3822,7 +3836,17 @@ _comp_util_verify() {
         else
           _v_put FAIL "Jail sshd не активен или некорректны maxretry/bantime"
         fi
-        if echo "$v_tmp" | grep -Eq 'Total banned:[[:space:]]*[1-9]'; then _v_put OK "Срабатывание блокировки в jail sshd зафиксировано"; else _v_put INFO "Пока Total banned: 0 (выполните 3-4 неверных входа с 192.168.1.22)"; fi
+        if grep -q 'Ban ' /var/log/fail2ban.log 2>/dev/null && grep -q 'Unban ' /var/log/fail2ban.log 2>/dev/null; then
+          _v_put OK "В /var/log/fail2ban.log подтверждены оба события: Ban и Unban (v1.3 probe_ban_history)"
+        else
+          _v_put FAIL "В /var/log/fail2ban.log нужны И Ban, И Unban (дождитесь истечения bantime=60 с!)"
+        fi
+        v_tmp2=$(journalctl -u ssh -n 150 --no-pager 2>/dev/null || true)
+        if echo "$v_tmp2" | grep -q 'Accepted publickey' && [[ $(echo "$v_tmp2" | grep -Ec 'Failed (publickey|password|none)') -ge 2 ]]; then
+          _v_put OK "В журнале SSH подтверждены Accepted publickey и >=2 отказа (v1.3 ssh_history)"
+        else
+          _v_put FAIL "В журнале SSH нужны Accepted publickey и >=2 Failed (включите LogLevel VERBOSE и /tmp/badkey)"
+        fi
       else
         if timeout 3 bash -c '</dev/tcp/192.168.1.1/22' 2>/dev/null; then _v_put OK "Роль client: порт SSH 192.168.1.1:22 доступен с основного адреса клиента"; else _v_put FAIL "Основной IP клиента заблокирован или 192.168.1.1:22 недоступен!"; fi
       fi
@@ -3915,7 +3939,7 @@ _comp_util_verify() {
       if [[ "$host_short" =~ ^(control|srv)$ ]]; then _v_put OK "Hostname роли корректен: $host_cur"; else _v_put FAIL "Задайте hostname control (Ansible) или srv (Web-server), сейчас: $host_cur"; fi
       if command -v ansible-playbook >/dev/null 2>&1; then
         _v_put OK "Роль control: Ansible установлен"
-        if [[ -s "$HOME/ansible-upd/update_web.yml" && -s "$HOME/ansible-upd/inventory.ini" ]]; then _v_put OK "Материалы ~/ansible-upd/inventory.ini и update_web.yml созданы"; else _v_put FAIL "Нет ~/ansible-upd/inventory.ini или update_web.yml"; fi
+        if [[ -s "$HOME/ansible-upd/playbook.yml" && -s "$HOME/ansible-upd/inventory.ini" ]]; then _v_put OK "Материалы ~/ansible-upd/inventory.ini и playbook.yml созданы"; else _v_put FAIL "Нет ~/ansible-upd/inventory.ini или playbook.yml"; fi
         v_tmp=$(curl -s http://192.168.1.2 2>/dev/null || true)
         if [[ -n "$v_tmp" ]] && ! echo "$v_tmp" | grep -qi 'Welcome to nginx!' && ! echo "$v_tmp" | grep -q 'Студент И.И.'; then
           _v_put OK "Веб-сервер 192.168.1.2 отвечает кастомной страницей с реальной фамилией"
@@ -3927,7 +3951,7 @@ _comp_util_verify() {
         if awk '$3=="upgrade" && $5!="<none>" && $6!="<none>" && $5!=$6 {found=1; exit} END{exit !found}' /var/log/dpkg.log /var/log/dpkg.log.1 2>/dev/null; then
           _v_put OK "В /var/log/dpkg.log подтверждена реальная запись upgrade со сменой версии"
         else
-          _v_put FAIL "В /var/log/dpkg.log пока нет строки upgrade (откатите 1 пакет и запустите update_web.yml)"
+          _v_put FAIL "В /var/log/dpkg.log пока нет строки upgrade (откатите 1 пакет и запустите playbook.yml)"
         fi
       fi
       ;;
