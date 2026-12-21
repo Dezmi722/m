@@ -863,7 +863,8 @@ nano /etc/hosts
 #   127.0.0.1 localhost
 #   192.168.1.1 srv.edu.test srv
 
-apt update && DEBIAN_FRONTEND=noninteractive apt install -y samba samba-ad-dc samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
+apt update
+DEBIAN_FRONTEND=noninteractive apt install -y samba samba-ad-dc samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
 # Если вылезет синее окно Kerberos: realm = EDU.TEST, server/admin = srv.edu.test
 systemctl stop smbd nmbd winbind
 systemctl disable smbd nmbd winbind
@@ -916,7 +917,8 @@ nano /etc/network/interfaces
 #   auto ens4
 #   iface ens4 inet dhcp
 systemctl restart networking && ifup --force ens3 && ip -br a
-apt update && DEBIAN_FRONTEND=noninteractive apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony dnsutils
+apt update
+DEBIAN_FRONTEND=noninteractive apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony dnsutils
 # Если вылезет синее окно Kerberos: realm = EDU.TEST, server/admin = srv.edu.test
 dhcpcd -k ens4 2>/dev/null
 nano /etc/resolv.conf
@@ -964,8 +966,9 @@ nano /etc/hosts
 #   192.168.1.1 srv1
 #   192.168.1.2 srv2
 
-apt update && DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
-# Интерактивно настроить домен college.test и пароль AdminPass123!:
+apt update
+DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
+# Ответы в синих окнах: Omit=No | DNS=college.test | Org=college | Pass=AdminPass123! (x2) | RemoveDB=No | MoveOld=Yes
 dpkg-reconfigure slapd
 
 nano /tmp/base.ldif
@@ -1013,7 +1016,8 @@ nano /etc/hosts
 # Добавить строки:
 #   192.168.1.1 srv1
 #   192.168.1.2 srv2
-apt update && DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
+apt update
+DEBIAN_FRONTEND=noninteractive apt install -y slapd ldap-utils
 ldapsearch -x -LLL -H ldap://192.168.1.1 -b "dc=college,dc=test" "(objectClass=*)" dn objectClass ou
 EOF
       if [[ "$mode" == "2" ]]; then
@@ -1021,8 +1025,8 @@ EOF
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [MASTER srv1 — 192.168.1.1] 1. Включение модуля и оверлея syncprov (Provider)
-nano /tmp/provider.ldif
-# Вписать в файл:
+nano -w /tmp/provider.ldif
+# Вписать в файл (МЕЖДУ двумя блоками dn: обязательно пустая строка!):
 #   dn: cn=module{0},cn=config
 #   changetype: modify
 #   add: olcModuleLoad
@@ -1038,8 +1042,10 @@ nano /tmp/provider.ldif
 ldapmodify -Y EXTERNAL -H ldapi:/// -f /tmp/provider.ldif
 
 # [REPLICA srv2 — 192.168.1.2] 2. Настройка домена college.test, syncrepl read-only и логов sync
+# Те же ответы: Omit=No | DNS=college.test | Org=college | Pass=AdminPass123! (x2) | RemoveDB=No | MoveOld=Yes
 dpkg-reconfigure slapd
-nano /tmp/consumer.ldif
+# nano -w отключает перенос длинной строки olcSyncrepl! МЕЖДУ блоками dn: обязательно пустая строка!
+nano -w /tmp/consumer.ldif
 # Вписать в файл:
 #   dn: cn=config
 #   changetype: modify
@@ -2908,7 +2914,8 @@ nano /etc/hosts
 #   127.0.0.1 localhost
 #   192.168.1.1 srv.college.test srv
 
-apt update && DEBIAN_FRONTEND=noninteractive apt install -y samba samba-ad-dc samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
+apt update
+DEBIAN_FRONTEND=noninteractive apt install -y samba samba-ad-dc samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
 systemctl stop smbd nmbd winbind
 systemctl disable smbd nmbd winbind
 rm -f /etc/samba/smb.conf
@@ -2933,7 +2940,8 @@ samba-tool user show student1 | grep -iE '^(sAMAccountName|displayName)'
 
 # [КЛИЕНТ client.college.test — 192.168.1.2] 2. Hostname client.college.test, пакеты (до смены DNS!) и SRV
 hostnamectl set-hostname client.college.test
-apt update && DEBIAN_FRONTEND=noninteractive apt install -y dnsutils realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
+apt update
+DEBIAN_FRONTEND=noninteractive apt install -y dnsutils realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
 nano /etc/resolv.conf
 # Вписать:
 #   search college.test
