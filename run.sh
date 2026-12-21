@@ -846,14 +846,25 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
-# [DC srv.edu.test — 192.168.1.1] 1. Hostname (короткое имя srv!) и провижининг домена EDU.TEST
+# [DC srv.edu.test — 192.168.1.1] 0. Базовая сеть (ens3 статика + ens4 инет) и hostname
 hostnamectl set-hostname srv.edu.test
+nano /etc/network/interfaces
+# Вписать (если ens3 уже есть — заменить):
+#   auto ens3
+#   iface ens3 inet static
+#       address 192.168.1.1/24
+#   auto ens4
+#   iface ens4 inet dhcp
+systemctl restart networking && ifup --force ens3 && ip -br a
+
+# [DC srv.edu.test — 192.168.1.1] 1. /etc/hosts и провижининг домена EDU.TEST
 nano /etc/hosts
-# Вписать в файл:
+# Вписать (строку 127.0.1.1 reference1... удалить или закомментировать #!):
 #   127.0.0.1 localhost
 #   192.168.1.1 srv.edu.test srv
 
-DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba samba-ad-dc samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
+apt update && DEBIAN_FRONTEND=noninteractive apt install -y samba samba-ad-dc samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
+# Если вылезет синее окно Kerberos: realm = EDU.TEST, server/admin = srv.edu.test
 systemctl stop smbd nmbd winbind
 systemctl disable smbd nmbd winbind
 rm -f /etc/samba/smb.conf
@@ -895,9 +906,19 @@ nano /etc/samba/smb.conf
 #       valid users = @"EDU\edu_share_grp"
 systemctl restart samba-ad-dc
 
-# [КЛИЕНТ client.edu.test — 192.168.1.2] 2. Пакеты (до смены DNS!), время и ввод в домен
+# [КЛИЕНТ client.edu.test — 192.168.1.2] 2. Сеть, пакеты (до смены DNS!), время и ввод в домен
 hostnamectl set-hostname client.edu.test
-DEBIAN_FRONTEND=noninteractive apt update && apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony dnsutils
+nano /etc/network/interfaces
+# Вписать:
+#   auto ens3
+#   iface ens3 inet static
+#       address 192.168.1.2/24
+#   auto ens4
+#   iface ens4 inet dhcp
+systemctl restart networking && ifup --force ens3 && ip -br a
+apt update && DEBIAN_FRONTEND=noninteractive apt install -y realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony dnsutils
+# Если вылезет синее окно Kerberos: realm = EDU.TEST, server/admin = srv.edu.test
+dhcpcd -k ens4 2>/dev/null
 nano /etc/resolv.conf
 # Вписать:
 #   search edu.test
@@ -932,6 +953,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [MASTER srv1 — 192.168.1.1] 1. Hostname, OpenLDAP и структура каталога (ou=students, ou=staff, >=2 юзера, группа)
 hostnamectl set-hostname srv1
 nano /etc/hosts
@@ -1067,6 +1092,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [СЕРВЕР srv — 192.168.1.1] 1. Hostname, установка FreeRADIUS и добавление клиентов NAS
 hostnamectl set-hostname srv
 apt update && apt install -y freeradius freeradius-utils
@@ -1149,6 +1178,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [СЕРВЕР srv — 192.168.1.1] 1. Hostname, службы и моделирование политики NAP в nftables
 hostnamectl set-hostname srv
 apt update && apt install -y nginx openssh-server nftables strongswan strongswan-swanctl tcpdump
@@ -1440,6 +1473,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [PRINT-SERVER srv — 192.168.1.1] 1. Hostname, развёртывание CUPS и виртуальной очереди PDF_Lab
 hostnamectl set-hostname srv
 apt update && apt install -y cups cups-client printer-driver-cups-pdf
@@ -1643,6 +1680,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [BACKEND srv1 — 192.168.1.1] 1. Hostname и внутреннее веб-приложение на порту 8080
 hostnamectl set-hostname srv1
 mkdir -p /srv/backend
@@ -1759,6 +1800,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [DB-SERVER srv — 192.168.1.1] Hostname, MariaDB (локальный сокет), РОВНО 2 таблицы по 2 записи + FK
 hostnamectl set-hostname srv
 apt update && apt install -y mariadb-server
@@ -1832,6 +1877,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [СЕРВЕР srv — 192.168.1.1] Hostname, подготовка пакетов и СУБД MariaDB для Moodle
 hostnamectl set-hostname srv
 apt update && apt install -y mariadb-server apache2 libapache2-mod-php php php-mysql php-curl php-gd php-intl php-mbstring php-xml php-zip php-cli php-soap php-opcache git unzip curl
@@ -1905,6 +1954,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [NODE 1 srv1 — 192.168.1.1] 1. Hostname srv1 и запуск контейнера со страницей студента
 hostnamectl set-hostname srv1
 apt update && apt install -y docker.io curl
@@ -1969,6 +2022,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [DOCKER-SERVER srv — 192.168.1.1] 1. Hostname, установка Docker и Docker Compose
 hostnamectl set-hostname srv
 apt update && apt install -y docker.io docker-compose curl
@@ -2053,6 +2110,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [MANAGED srv — 192.168.1.2] 1. Hostname, SSH, sudo без пароля и пользователь sshuser
 hostnamectl set-hostname srv
 apt update && apt install -y openssh-server python3 sudo
@@ -2154,6 +2215,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [СЕРВЕР srv — 192.168.1.1] 1. Hostname srv и базовая входящая политика nftables (SSH + HTTP)
 hostnamectl set-hostname srv
 systemctl stop apache2 2>/dev/null
@@ -2243,6 +2308,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [SERVER 2 srv2 — 192.168.1.2] 1. Hostname srv2 и подготовка узла хранения резервных копий
 hostnamectl set-hostname srv2
 apt update && apt install -y openssh-server
@@ -2328,6 +2397,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [BACKUP-SERVER srv2 — 192.168.1.2] 1. Hostname srv2, SSH и rsync (rsync обязателен на обоих узлах!)
 hostnamectl set-hostname srv2
 apt update && apt install -y openssh-server rsync
@@ -2406,6 +2479,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [MON-SERVER srv — 192.168.1.1] 1. Hostname srv, развёртывание Prometheus и node_exporter
 hostnamectl set-hostname srv
 apt update && apt install -y prometheus prometheus-node-exporter stress-ng curl
@@ -2537,6 +2614,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [СЕРВЕР srv — 192.168.1.1] 1. Hostname srv, SSH с LogLevel VERBOSE (обязательно для v1.3!) и пользователь user1
 hostnamectl set-hostname srv
 apt update && apt install -y openssh-server fail2ban
@@ -2603,6 +2684,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [NTP-SERVER srv — 192.168.1.1] 1. Hostname srv и настройка локального источника времени chrony
 hostnamectl set-hostname srv
 apt update && apt install -y chrony
@@ -2812,6 +2897,10 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [DC srv.college.test — 192.168.1.1] 1. Hostname srv.college.test (!), домен COLLEGE.TEST, OU=students и учётки
 hostnamectl set-hostname srv.college.test
 nano /etc/hosts
@@ -2819,7 +2908,7 @@ nano /etc/hosts
 #   127.0.0.1 localhost
 #   192.168.1.1 srv.college.test srv
 
-DEBIAN_FRONTEND=noninteractive apt update && apt install -y samba samba-ad-dc samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
+apt update && DEBIAN_FRONTEND=noninteractive apt install -y samba samba-ad-dc samba-ad-provision krb5-user winbind libnss-winbind smbclient dnsutils acl
 systemctl stop smbd nmbd winbind
 systemctl disable smbd nmbd winbind
 rm -f /etc/samba/smb.conf
@@ -2844,7 +2933,7 @@ samba-tool user show student1 | grep -iE '^(sAMAccountName|displayName)'
 
 # [КЛИЕНТ client.college.test — 192.168.1.2] 2. Hostname client.college.test, пакеты (до смены DNS!) и SRV
 hostnamectl set-hostname client.college.test
-DEBIAN_FRONTEND=noninteractive apt update && apt install -y dnsutils realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
+apt update && DEBIAN_FRONTEND=noninteractive apt install -y dnsutils realmd sssd sssd-tools libnss-sss libpam-sss adcli samba-common-bin smbclient krb5-user chrony
 nano /etc/resolv.conf
 # Вписать:
 #   search college.test
