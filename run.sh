@@ -735,6 +735,7 @@ EOF
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 hostnamectl set-hostname srv
+# Если apt выдаст 404 на nginx — сбросить кэш: rm -rf /var/lib/apt/lists/* && apt -o Acquire::http::No-Cache=true update
 apt update && apt install -y sudo nginx
 groupadd it_dept
 groupadd sales_dept
@@ -755,7 +756,7 @@ EOF
         echo ""
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
-nano /etc/sudoers.d/it_dept_nginx
+nano -w /etc/sudoers.d/it_dept_nginx
 # Вписать в файл:
 #   %it_dept ALL=(root) NOPASSWD: /usr/bin/systemctl status nginx, /usr/bin/systemctl status nginx --no-pager, /usr/bin/systemctl restart nginx
 chmod 440 /etc/sudoers.d/it_dept_nginx
