@@ -1191,7 +1191,8 @@ EOF
 
 # [СЕРВЕР srv — 192.168.1.1] 1. Hostname, службы и моделирование политики NAP в nftables
 hostnamectl set-hostname srv
-apt update && apt install -y nginx openssh-server nftables strongswan strongswan-swanctl tcpdump
+apt update
+apt install -y nginx openssh-server nftables strongswan strongswan-swanctl tcpdump
 nano /var/www/html/index.html
 # Вписать: <h1>NAP + IPsec Server</h1>
 systemctl enable --now nginx ssh nftables
@@ -1218,13 +1219,16 @@ nft list ruleset
 
 # [АДМИН-КЛИЕНТ admin — 192.168.1.2] 2. Hostname и проверка разрешённых HTTP и SSH
 hostnamectl set-hostname admin
-apt update && apt install -y curl openssh-client strongswan strongswan-swanctl
+apt update
+apt install -y curl openssh-client strongswan strongswan-swanctl
 curl -s http://192.168.1.1
+# Если спросило password — порт открыт (ОК; root по паролю в Debian 13 закрыт по умолчанию).
 ssh -o ConnectTimeout=3 root@192.168.1.1
 
 # [КЛИЕНТ ОГРАНИЧЕННЫЙ limited — 192.168.1.3] 3. Hostname: HTTP доступен, SSH блокируется и логируется
 hostnamectl set-hostname limited
-apt update && apt install -y curl openssh-client
+apt update
+apt install -y curl openssh-client
 curl -s http://192.168.1.1
 ssh -o ConnectTimeout=3 root@192.168.1.1
 EOF
@@ -1233,7 +1237,7 @@ EOF
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [СЕРВЕР srv — 192.168.1.1] 1. Конфигурация IPsec strongSwan в режиме TUNNEL (без точек с запятой!)
-nano /etc/swanctl/conf.d/ssh-ipsec.conf
+nano -w /etc/swanctl/conf.d/ssh-ipsec.conf
 # Вписать в файл:
 #   connections {
 #     admin-ssh {
@@ -1290,7 +1294,7 @@ nano /etc/nftables.conf
 nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
 
 # [АДМИН-КЛИЕНТ admin — 192.168.1.2] 3. Зеркальный конфиг strongSwan (mode = tunnel) и подъём SA
-nano /etc/swanctl/conf.d/ssh-ipsec.conf
+nano -w /etc/swanctl/conf.d/ssh-ipsec.conf
 # Вписать в файл:
 #   connections {
 #     admin-ssh {
@@ -1327,6 +1331,7 @@ swanctl --load-all
 ssh -o ConnectTimeout=3 root@192.168.1.1
 swanctl --initiate --child ssh-tunnel
 curl -s http://192.168.1.1
+# Если спросило password — порт открыт (ОК; root по паролю в Debian 13 закрыт по умолчанию).
 ssh -o ConnectTimeout=3 root@192.168.1.1
 
 # [КЛИЕНТ ОГРАНИЧЕННЫЙ limited — 192.168.1.3] 4. Проверка: HTTP работает, нешифрованный SSH блокируется
@@ -1336,6 +1341,7 @@ ssh -o ConnectTimeout=3 root@192.168.1.1
 # [СЕРВЕР srv — 192.168.1.1] 5. Проверка SA (ESTABLISHED + INSTALLED + TUNNEL), захвата ESP и логов
 swanctl --list-sas
 ip xfrm state && ip xfrm policy
+# Как увидишь 2+ строки ESP в обе стороны — можно жать Ctrl+C.
 tcpdump -i ens3 -n esp or port 500 -c 6
 journalctl -k | grep "NAP-DROP" | tail -n 15
 EOF
@@ -2256,7 +2262,8 @@ nft -c -f /etc/nftables.conf && nft -f /etc/nftables.conf
 
 # [АДМИН-КЛИЕНТ admin — 192.168.1.2] 2. Hostname admin и проверка открытых (80, 22) и закрытого (8080) портов
 hostnamectl set-hostname admin
-apt update && apt install -y curl openssh-client
+apt update
+apt install -y curl openssh-client
 curl -s http://192.168.1.1
 ssh -o ConnectTimeout=3 root@192.168.1.1
 curl --connect-timeout 3 http://192.168.1.1:8080
@@ -2295,7 +2302,8 @@ curl --connect-timeout 3 http://192.168.1.1:8080
 
 # [КЛИЕНТ ОГРАНИЧЕННЫЙ limited — 192.168.1.3] 3. Hostname limited: HTTP доступен, SSH и 8080 отсекаются
 hostnamectl set-hostname limited
-apt update && apt install -y curl openssh-client
+apt update
+apt install -y curl openssh-client
 curl -s http://192.168.1.1
 ssh -o ConnectTimeout=3 root@192.168.1.1
 curl --connect-timeout 3 http://192.168.1.1:8080
