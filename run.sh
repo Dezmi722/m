@@ -1498,7 +1498,8 @@ EOF
 
 # [PRINT-SERVER srv — 192.168.1.1] 1. Hostname, развёртывание CUPS и виртуальной очереди PDF_Lab
 hostnamectl set-hostname srv
-apt update && apt install -y cups cups-client printer-driver-cups-pdf
+apt update
+apt install -y cups cups-client printer-driver-cups-pdf
 systemctl enable --now cups
 cupsctl --remote-any --share-printers
 nano /etc/cups/cupsd.conf
@@ -1512,7 +1513,8 @@ lpstat -v && lpstat -p -d
 
 # [КЛИЕНТ client — 192.168.1.2] 2. Hostname и отправка документа с реальной фамилией по IPP
 hostnamectl set-hostname client
-apt update && apt install -y cups-client
+apt update
+apt install -y cups-client
 nano ~/doc_test.txt
 # ВАЖНО: укажите свою реальную фамилию (или задайте её через [p]):
 #   Тестовый документ на печать — Студент И.И. 9САД-2.24
@@ -1532,7 +1534,7 @@ useradd -m -s /bin/bash pdenied1
 
 lpadmin -p PDF_Lab -u allow:@print_users,@print_ops
 nano /etc/cups/cups-files.conf
-# В строке SystemGroup добавить print_ops: SystemGroup lpadmin print_ops
+# В существующую строку SystemGroup дописать print_ops (сохраняя root): SystemGroup root lpadmin print_ops
 systemctl restart cups
 
 su puser1 -c "lp -d PDF_Lab /etc/hostname"
