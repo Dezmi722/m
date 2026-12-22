@@ -898,7 +898,7 @@ GID=$(wbinfo --group-info='EDU\edu_share_grp' | cut -d: -f3)
 chgrp "$GID" /srv/edu_share
 chmod 2770 /srv/edu_share
 
-nano /etc/samba/smb.conf
+nano -w /etc/samba/smb.conf
 # Добавить в конец файла:
 #
 #   [edu_share]
@@ -2469,29 +2469,36 @@ EOF
 
 # [BACKUP-SERVER srv2 — 192.168.1.2] 1. Hostname srv2, SSH и rsync (rsync обязателен на обоих узлах!)
 hostnamectl set-hostname srv2
-apt update && apt install -y openssh-server rsync
+apt update
+apt install -y openssh-server rsync
 useradd -m -s /bin/bash sshuser
 passwd sshuser   # ввести пароль: Pass123!
 systemctl enable --now ssh
 
 # [APP-SERVER srv1 — 192.168.1.1] 2. Hostname srv1, веб-приложение PHP + MariaDB с реальной фамилией
 hostnamectl set-hostname srv1
-apt update && apt install -y apache2 libapache2-mod-php php php-mysql mariadb-server rsync openssh-client curl
+apt update
+apt install -y apache2 libapache2-mod-php php php-mysql mariadb-server rsync openssh-client curl
 systemctl enable --now mariadb apache2
 
 mariadb
 # ВАЖНО: ОБЯЗАТЕЛЬНО укажите свою реальную фамилию (или задайте её через [p]):
 #   SET NAMES utf8mb4;
-#   CREATE DATABASE notesdb CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+#   CREATE DATABASE notesdb
+#     CHARACTER SET utf8mb4
+#     COLLATE utf8mb4_unicode_ci;
 #   CREATE USER 'notes'@'localhost' IDENTIFIED BY 'Notes123!';
 #   GRANT ALL ON notesdb.* TO 'notes'@'localhost';
 #   USE notesdb;
-#   CREATE TABLE records (id INT AUTO_INCREMENT PRIMARY KEY, author VARCHAR(100));
+#   CREATE TABLE records (
+#     id INT AUTO_INCREMENT PRIMARY KEY,
+#     author VARCHAR(100)
+#   );
 #   INSERT INTO records (author) VALUES ('Студент И.И. 9САД-2.24');
 #   EXIT;
 
 rm -f /var/www/html/index.html
-nano /var/www/html/index.php
+nano -w /var/www/html/index.php
 # Вписать:
 #   <?php
 #   $pdo = new PDO('mysql:host=localhost;dbname=notesdb;charset=utf8mb4', 'notes', 'Notes123!');
@@ -2554,7 +2561,8 @@ EOF
 
 # [MON-SERVER srv — 192.168.1.1] 1. Hostname srv, развёртывание Prometheus и node_exporter
 hostnamectl set-hostname srv
-apt update && apt install -y prometheus prometheus-node-exporter stress-ng curl
+apt update
+apt install -y prometheus prometheus-node-exporter stress-ng curl
 systemctl enable --now prometheus prometheus-node-exporter
 ss -tlnp | grep -E "9090|9100"
 
@@ -2566,7 +2574,8 @@ ss -tlnp | grep -E "9090|9100"
 
 # [TARGET-NODE2 client — 192.168.1.2] 2. Hostname client, агент мониторинга и проверка панели
 hostnamectl set-hostname client
-apt update && apt install -y prometheus-node-exporter stress-ng curl
+apt update
+apt install -y prometheus-node-exporter stress-ng curl
 systemctl enable --now prometheus-node-exporter
 curl -s http://127.0.0.1:9100/metrics | head -n 10
 curl -sL http://192.168.1.1:9090/graph | head -n 5
@@ -2576,7 +2585,7 @@ EOF
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [MON-SERVER srv — 192.168.1.1] 1. Правило порогового уведомления и подключение 2-го узла (.2:9100)
-nano /etc/prometheus/alerts.yml
+nano -w /etc/prometheus/alerts.yml
 # Вписать:
 #   groups:
 #     - name: host_alerts
@@ -2589,7 +2598,7 @@ nano /etc/prometheus/alerts.yml
 #           annotations:
 #             summary: "High CPU load on {{ $labels.instance }}"
 
-nano /etc/prometheus/prometheus.yml
+nano -w /etc/prometheus/prometheus.yml
 # Вписать в файл:
 #   global:
 #     scrape_interval: 10s
@@ -2626,9 +2635,16 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
+
 # [СЕРВЕР srv — 192.168.1.1] 1. Hostname srv, учебные службы DNS (dnsmasq) + HTTP (nginx) и утилиты
 hostnamectl set-hostname srv
-apt update && apt install -y tcpdump tshark iftop nload nginx dnsmasq dnsutils curl
+apt update
+apt install -y tcpdump tshark iftop nload nginx dnsmasq dnsutils curl
 rm -f /var/www/html/index.nginx-debian.html
 nano /var/www/html/index.html
 # Вписать: <h1>Traffic Lab — Студент И.И. 9САД-2.24</h1>
@@ -2643,7 +2659,8 @@ systemctl restart nginx dnsmasq
 
 # [КЛИЕНТ client — 192.168.1.2] 2. Hostname client, два инструмента мониторинга и генерация DNS/HTTP
 hostnamectl set-hostname client
-apt update && apt install -y curl dnsutils tcpdump tshark iftop nload
+apt update
+apt install -y curl dnsutils tcpdump tshark iftop nload
 # Наблюдение двумя утилитами (на client или srv):
 #   1) Объём и скорость потока: iftop -i ens3 -n -P   (или nload ens3)
 #   2) Адреса, протоколы и порты: tcpdump -i ens3 -nn 'port 53 or port 80' -c 15
@@ -2691,7 +2708,8 @@ EOF
 
 # [СЕРВЕР srv — 192.168.1.1] 1. Hostname srv, SSH с LogLevel VERBOSE (обязательно для v1.3!) и пользователь user1
 hostnamectl set-hostname srv
-apt update && apt install -y openssh-server fail2ban
+apt update
+apt install -y openssh-server fail2ban
 useradd -m -s /bin/bash user1
 passwd user1   # ввести пароль: Pass123!
 nano /etc/ssh/sshd_config.d/00-verbose.conf
@@ -2716,7 +2734,7 @@ EOF
         echo "=== [2. УСЛОЖНЁННОЕ ПРОДОЛЖЕНИЕ] ==="
         cat << 'EOF'
 # [СЕРВЕР srv — 192.168.1.1] 1. Настройка jail sshd в Fail2ban (bantime = 60 с для быстрого Ban -> Unban в v1.3!)
-nano /etc/fail2ban/jail.local
+nano -w /etc/fail2ban/jail.local
 # Вписать:
 #   [sshd]
 #   enabled = true
@@ -2763,7 +2781,8 @@ EOF
 
 # [NTP-SERVER srv — 192.168.1.1] 1. Hostname srv и настройка локального источника времени chrony
 hostnamectl set-hostname srv
-apt update && apt install -y chrony
+apt update
+apt install -y chrony
 cp /etc/chrony/chrony.conf /etc/chrony/chrony.conf.bak
 nano /etc/chrony/chrony.conf
 # Заменить содержимое файла на:
@@ -2777,7 +2796,8 @@ ss -ulnp | grep 123
 
 # [КЛИЕНТ client — 192.168.1.2] 2. Hostname client, синхронизация с 192.168.1.1 (^* + Normal) и смещение
 hostnamectl set-hostname client
-apt update && apt install -y chrony
+apt update
+apt install -y chrony
 cp /etc/chrony/chrony.conf /etc/chrony/chrony.conf.bak
 nano /etc/chrony/chrony.conf
 # Заменить содержимое файла на (без внешних pool, чтобы эталоном был строго 192.168.1.1!):
@@ -2829,13 +2849,14 @@ EOF
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 hostnamectl set-hostname srv
-apt update && apt install -y nginx curl
+apt update
+apt install -y nginx curl
 rm -f /var/www/html/index.nginx-debian.html
 nano /var/www/html/index.html
 # Вписать: <h1>Web Watchdog — Студент И.И. 9САД-2.24</h1>
 systemctl enable --now nginx
 
-nano /usr/local/bin/check_web.sh
+nano -w /usr/local/bin/check_web.sh
 # Вписать в файл:
 #   #!/bin/bash
 #   LOG="/var/log/web_status.log"
@@ -2913,7 +2934,8 @@ EOF
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
 # [ОБА УЗЛА] 1. Установка утилит и загрузка модулей туннелирования
-apt update && apt install -y iproute2 tcpdump
+apt update
+apt install -y iproute2 tcpdump
 modprobe ip_gre
 modprobe ipip
 
@@ -3030,7 +3052,7 @@ GID=$(wbinfo --group-info='COLLEGE\lab_9sad224' | cut -d: -f3)
 chgrp "$GID" /srv/lab_9sad224
 chmod 2770 /srv/lab_9sad224
 
-nano /etc/samba/smb.conf
+nano -w /etc/samba/smb.conf
 # Добавить в конец файла:
 #
 #   [lab_9sad224]
@@ -3076,7 +3098,8 @@ EOF
       cat << 'EOF'
 # [WEB-SERVER srv — 192.168.1.2] 1. Hostname srv, страница с реальной фамилией, версия пакета и sshuser
 hostnamectl set-hostname srv
-apt update && apt install -y nginx openssh-server sudo
+apt update
+apt install -y nginx openssh-server sudo
 useradd -m -s /bin/bash sshuser
 passwd sshuser   # ввести пароль: Pass123!
 usermod -aG sudo sshuser
