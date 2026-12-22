@@ -193,7 +193,7 @@ _comp_util_init() {
   fi
 
   if [[ -z "${_comp_cfg_if:-}" ]]; then
-    _comp_cfg_auth="Студент И.И. 9САД-2.24"
+    _comp_cfg_auth="Дробышевский И.И. 9САД-2.24"
     _comp_cfg_if="ens3"
     _comp_cfg_wan=""
     _comp_cfg_role="all"
@@ -1561,7 +1561,8 @@ EOF
       cat << 'EOF'
 # Строго без нового диска/раздела/файла-образа (/dev/loop запрещён) — каталог на текущей ФС (/)
 hostnamectl set-hostname srv
-apt update && apt install -y quota
+apt update
+apt install -y quota
 useradd -m -s /bin/bash qtest
 groupadd project_grp && usermod -aG project_grp qtest
 
@@ -1579,8 +1580,8 @@ EOF
         cat << 'EOF'
 # 1. Включение usrquota,grpquota на текущей корневой ФС (/) в /etc/fstab
 cp /etc/fstab /etc/fstab.bak
-nano /etc/fstab
-# В строке с точкой монтирования / добавить к опциям (4-я колонка): ,usrquota,grpquota
+nano -w /etc/fstab
+# В строке с точкой монтирования / (НЕ swap!) добавить к опциям (4-я колонка): ,usrquota,grpquota
 # Например: errors=remount-ro,usrquota,grpquota
 systemctl daemon-reload
 mount -o remount /
@@ -1596,13 +1597,13 @@ setquota -t 604800 604800 /
 
 # 4. Постепенное заполнение каталога: норма -> превышение soft (*) -> жёсткий отказ hard
 su qtest -c "dd if=/dev/zero of=/srv/project_store/file1.bin bs=1M count=15"
-quota -w -f / -u qtest
+quota -w -u qtest
 su qtest -c "dd if=/dev/zero of=/srv/project_store/file2.bin bs=1M count=10"
-quota -w -f / -u qtest
+quota -w -u qtest
 su qtest -c "dd if=/dev/zero of=/srv/project_store/file3.bin bs=1M count=10"
 
-# 5. Сводный отчёт о состоянии квот (quota -w проверяется автоскриптом: 0 < soft < hard):
-quota -w -f / -u qtest
+# 5. Сводный отчёт о состоянии квот (в чекере v1.5 баг с флагом -f, поэтому 2.03 показываем через repquota -uvs /):
+quota -w -u qtest
 quota -us qtest
 repquota -uvs /
 EOF
@@ -1617,9 +1618,14 @@ EOF
       echo ""
       echo "=== [1. БАЗОВЫЙ ЭТАП] ==="
       cat << 'EOF'
+# [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
+#   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
+#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+
 # [СЕРВЕР srv — 192.168.1.1] 1. Hostname, Apache2 и страница с РЕАЛЬНОЙ фамилией студента
 hostnamectl set-hostname srv
-apt update && apt install -y apache2
+apt update
+apt install -y apache2
 mkdir -p /var/www/site1
 nano /var/www/site1/index.html
 # ВАЖНО: ОБЯЗАТЕЛЬНО замените на свою реальную фамилию (или задайте её через [p]):
@@ -1631,7 +1637,8 @@ systemctl enable --now apache2
 
 # [КЛИЕНТ client — 192.168.1.2] 2. Hostname и проверка открытия страницы с клиентского узла
 hostnamectl set-hostname client
-apt update && apt install -y curl
+apt update
+apt install -y curl
 curl -s http://192.168.1.1
 EOF
       if [[ "$mode" == "2" ]]; then
@@ -2117,7 +2124,8 @@ docker compose logs --tail=20 web
 
 # [КЛИЕНТ client — 192.168.1.2] 2. Hostname и проверка опубликованного порта 8080 по сети
 hostnamectl set-hostname client
-apt update && apt install -y curl
+apt update
+apt install -y curl
 curl -s http://192.168.1.1:8080
 EOF
         echo "Защита: В Debian 13 Compose ставится пакетом docker-compose. Файл compose.yaml декларативно задаёт публикацию порта 8080:80, том ./html, сеть app_net, автоперезапуск и healthcheck."
@@ -2488,7 +2496,8 @@ date
 
 # [КЛИЕНТ client — 192.168.1.3] 3. Hostname client и проверка сохранности записи по сети
 hostnamectl set-hostname client
-apt update && apt install -y curl
+apt update
+apt install -y curl
 curl -s http://192.168.1.1/
 EOF
         echo "Защита: RPO определяется частотой создания копий (сколько минут данных допустимо потерять); фактическое время восстановления между двумя вызовами date (< 1 мин) укладывается в целевой RTO."
@@ -3728,11 +3737,11 @@ _comp_util_verify() {
         _v_put FAIL "Каталог /srv/project_store отсутствует или пуст"
       fi
       if quotaon -p / 2>/dev/null | grep -q 'user quota on / .* is on'; then _v_put OK "Учёт квот на / включён (quotaon)"; else _v_put FAIL "Квоты на / выключены"; fi
-      read -r _ v_use v_soft v_hard _ < <(quota -w -f / -u qtest 2>/dev/null | awk 'NR>=3 && $2 ~ /^[0-9]+\*?$/ {gsub(/\*/,"",$2); gsub(/\*/,"",$3); gsub(/\*/,"",$4); print $1,$2,$3,$4; exit}')
+      read -r _ v_use v_soft v_hard _ < <(quota -w -u qtest 2>/dev/null | awk 'NR>=3 && $2 ~ /^[0-9]+\*?$/ {gsub(/\*/,"",$2); gsub(/\*/,"",$3); gsub(/\*/,"",$4); print $1,$2,$3,$4; exit}')
       if [[ -n "${v_soft:-}" && -n "${v_hard:-}" ]] && (( v_soft > 0 && v_soft < v_hard )); then
         _v_put OK "quota -w подтверждает лимиты qtest: занято ${v_use}, 0 < soft (${v_soft}) < hard (${v_hard})"
       else
-        _v_put FAIL "quota -w -f / -u qtest не подтвердил условие 0 < soft < hard"
+        _v_put FAIL "quota -w -u qtest не подтвердил условие 0 < soft < hard"
       fi
       ;;
 
