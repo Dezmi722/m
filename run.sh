@@ -1911,18 +1911,25 @@ EOF
 
 # [СЕРВЕР srv — 192.168.1.1] Hostname, подготовка пакетов и СУБД MariaDB для Moodle
 hostnamectl set-hostname srv
-apt update && apt install -y mariadb-server apache2 libapache2-mod-php php php-mysql php-curl php-gd php-intl php-mbstring php-xml php-zip php-cli php-soap php-opcache git unzip curl
+apt update
+apt install -y mariadb-server apache2 libapache2-mod-php php php-mysql php-curl php-gd php-intl php-mbstring php-xml php-zip php-cli php-soap php-opcache git unzip curl
 systemctl enable --now mariadb apache2
 
 mariadb
-# Внутри SQL-консоли выполнить:
-#   CREATE DATABASE moodle DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-#   CREATE USER 'moodleuser'@'localhost' IDENTIFIED BY 'MoodlePass123!';
-#   GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, CREATE TEMPORARY TABLES, DROP, INDEX, ALTER ON moodle.* TO 'moodleuser'@'localhost';
+# Внутри SQL-консоли выполнить (короткие строки для узкого VNC):
+#   CREATE DATABASE moodle
+#     CHARACTER SET utf8mb4
+#     COLLATE utf8mb4_unicode_ci;
+#   CREATE USER 'moodleuser'@'localhost'
+#     IDENTIFIED BY 'MoodlePass123!';
+#   GRANT SELECT, INSERT, UPDATE, DELETE, CREATE
+#     ON moodle.* TO 'moodleuser'@'localhost';
+#   GRANT CREATE TEMPORARY TABLES, DROP, INDEX, ALTER
+#     ON moodle.* TO 'moodleuser'@'localhost';
 #   FLUSH PRIVILEGES;
 #   EXIT;
-mariadb -u moodleuser -pMoodlePass123! moodle -e "SHOW TABLES; SELECT CURRENT_USER(); SHOW GRANTS;"
-mariadb -u moodleuser -pMoodlePass123! -e "CREATE DATABASE forbid_test;"   # демонстрация границ прав (Access denied)
+mariadb -u moodleuser -p'MoodlePass123!' moodle -e "SHOW TABLES; SELECT CURRENT_USER(); SHOW GRANTS;"
+mariadb -u moodleuser -p'MoodlePass123!' -e "CREATE DATABASE forbid_test;"   # отказ (Access denied)
 EOF
       if [[ "$mode" == "2" ]]; then
         echo ""
@@ -1930,9 +1937,9 @@ EOF
         cat << 'EOF'
 # [СЕРВЕР srv — 192.168.1.1] 1. Настройка PHP 8.4, загрузка Moodle 5.0 и VirtualHost
 nano /etc/php/8.4/apache2/php.ini
-# Найти (Ctrl+W) max_input_vars, раскомментировать и задать: max_input_vars = 5000
+# Найти (Ctrl+F в nano 8.4) max_input_vars, раскомментировать и задать: max_input_vars = 5000
 nano /etc/php/8.4/cli/php.ini
-# Найти (Ctrl+W) max_input_vars, раскомментировать и задать: max_input_vars = 5000
+# Найти (Ctrl+F в nano 8.4) max_input_vars, раскомментировать и задать: max_input_vars = 5000
 
 rm -f /var/www/html/index.html
 git clone -b MOODLE_500_STABLE --depth 1 https://github.com/moodle/moodle.git /var/www/html/moodle
@@ -1940,7 +1947,7 @@ mkdir -p /var/moodledata
 chown -R www-data:www-data /var/www/html/moodle /var/moodledata
 chmod 750 /var/moodledata
 
-nano /etc/apache2/sites-available/moodle.conf
+nano -w /etc/apache2/sites-available/moodle.conf
 # Вписать в файл:
 #   <VirtualHost *:80>
 #       DocumentRoot /var/www/html/moodle
@@ -1966,10 +1973,10 @@ hostnamectl set-hostname client
 # [СЕРВЕР srv — 192.168.1.1] 3. Проверка персистентности курса после перезапуска MariaDB и Apache
 systemctl restart mariadb apache2
 systemctl is-active mariadb apache2
-mariadb -u moodleuser -pMoodlePass123! moodle -e "SELECT id, fullname FROM mdl_course;"
+mariadb -u moodleuser -p'MoodlePass123!' moodle -e "SELECT id, fullname FROM mdl_course;"
 
 # [КЛИЕНТ client — 192.168.1.2] 4. Подтверждение ответа Moodle после рестарта служб
-curl -sL http://192.168.1.1 | head -n 15
+wget -qO- http://192.168.1.1 | head -n 15
 EOF
         echo "Защита: В Debian 13 используется PHP 8.4 (ветка MOODLE_500_STABLE). Каталог /var/moodledata вынесен за пределы корня сайта, max_input_vars = 5000, а курс сохраняется в MariaDB после рестарта служб."
       fi
