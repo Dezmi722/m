@@ -397,12 +397,13 @@ _comp_util_hdr() {
   _comp_util_sep
   _comp_util_row "МДК 02.01 (1..30) | $_comp_cfg_auth"
   _comp_util_row "$(_comp_util_net_info)"
-  _comp_util_row "[1-30 | 14a/14s/14c/v14 | слово] [a]пр [t]теор [f]роль [p]опц [x] [z]"
+  _comp_util_row "[0]сеть [1-30 | 14a/14s/14c/v14 | слово] [a]пр [t]теор [f]роль [p]опц [x] [z]"
   _comp_util_sep
 }
 
 _comp_util_lt() {
   cat << 'EOF'
+00. Базовая настройка интернета, sources.list и NAT-раздачи (ВМ в колледже)
 01. Статический IP, hostname и OpenSSH с аутентификацией по ключам
 02. DNS-сервер BIND9: прямая зона lab.test, обратная зона PTR и CNAME
 03. DHCP-сервер (dnsmasq) и резервирование IP по MAC-адресу
@@ -433,6 +434,75 @@ _comp_util_lt() {
 28. Туннели GRE и IP-in-IP: настройка и сравнение (MTU, overhead, tcpdump)
 29. Samba AD (college.test): OU students, группа lab_9sad224, SSSD и шара
 30. Веб-служба, обновление пакетов через Ansible, журнал APT и план отката
+EOF
+}
+
+_comp_util_net_base() {
+  cat << 'EOF'
+--- БАЗОВАЯ НАСТРОЙКА ИНТЕРНЕТА, SOURCES.LIST И NAT-РАЗДАЧИ (ВМ В КОЛЛЕДЖЕ) ---
+
+1. Закомментировать CD-ROM в начале /etc/apt/sources.list (поставить # в начале строки deb cdrom:...):
+nano /etc/apt/sources.list
+# Если apt update выдаст 404 Not Found из-за старого кэша образа:
+#   rm -rf /var/lib/apt/lists/* && apt -o Acquire::http::No-Cache=true update
+
+2. Настройка интерфейсов (/etc/network/interfaces):
+nano /etc/network/interfaces
+# Пример для роутера/ISP (если к ВМ подключены другие ВМ):
+#   source /etc/network/interfaces.d/*
+#
+#   auto lo
+#   iface lo inet loopback
+#
+#   auto ens3
+#   iface ens3 inet dhcp
+#
+#   auto ens4
+#   iface ens4 inet static
+#   address 172.16.1.1/28
+#
+#   auto ens5
+#   iface ens5 inet static
+#   address 172.16.2.1/28
+#
+#   post-up nft -f /etc/nftables.conf
+
+3. Включение трансляции интернета / маршрутизации (если к ВМ подключены другие ПК):
+nano /etc/sysctl.d/sysctl.conf
+# Вписать в файл:
+#   net.ipv4.ip_forward=1
+sysctl --system
+
+4. Настройка NAT в nftables (если к ВМ подключены другие ПК):
+nano -w /etc/nftables.conf
+# Вписать в файл:
+#   #!/usr/sbin/nft -f
+#   flush ruleset
+#
+#   table ip nat {
+#       chain postrouting {
+#           type nat hook postrouting priority 100; policy accept
+#           meta l4proto { gre, ipip, ospf } counter return
+#           masquerade
+#       }
+#   }
+#
+#   table inet filter {
+#       chain input {
+#           type filter hook input priority filter;
+#       }
+#       chain forward {
+#           type filter hook forward priority filter;
+#       }
+#       chain output {
+#           type filter hook output priority filter;
+#       }
+#   }
+
+5. Перезагрузка всех настроек сети:
+systemctl restart networking
+ifup --force ens3
+ip -br a
 EOF
 }
 
@@ -4378,6 +4448,10 @@ _comp_util_main() {
       z|Z|я|Я)
         _comp_util_fin
         return 0
+        ;;
+      0|00|net|NET|сеть|СЕТЬ)
+        _comp_util_pager "БАЗОВАЯ НАСТРОЙКА ИНТЕРНЕТА И NAT" "$(_comp_util_net_base)"
+        continue
         ;;
       h|H|р|Р|help|\?)
         _comp_util_hints
