@@ -957,7 +957,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [MASTER srv1 — 192.168.1.1] 1. Hostname, OpenLDAP и структура каталога (ou=students, ou=staff, >=2 юзера, группа)
 hostnamectl set-hostname srv1
@@ -1100,7 +1102,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [СЕРВЕР srv — 192.168.1.1] 1. Hostname, установка FreeRADIUS и добавление клиентов NAS
 hostnamectl set-hostname srv
@@ -1187,7 +1191,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [СЕРВЕР srv — 192.168.1.1] 1. Hostname, службы и моделирование политики NAP в nftables
 hostnamectl set-hostname srv
@@ -1494,7 +1500,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [PRINT-SERVER srv — 192.168.1.1] 1. Hostname, развёртывание CUPS и виртуальной очереди PDF_Lab
 hostnamectl set-hostname srv
@@ -1620,7 +1628,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [СЕРВЕР srv — 192.168.1.1] 1. Hostname, Apache2 и страница с РЕАЛЬНОЙ фамилией студента
 hostnamectl set-hostname srv
@@ -1710,7 +1720,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [BACKEND srv1 — 192.168.1.1] 1. Hostname и внутреннее веб-приложение на порту 8080
 hostnamectl set-hostname srv1
@@ -1830,7 +1842,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [DB-SERVER srv — 192.168.1.1] Hostname, MariaDB (локальный сокет), РОВНО 2 таблицы по 2 записи + FK
 hostnamectl set-hostname srv
@@ -1907,7 +1921,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [СЕРВЕР srv — 192.168.1.1] Hostname, подготовка пакетов и СУБД MariaDB для Moodle
 hostnamectl set-hostname srv
@@ -1991,7 +2007,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [NODE 1 srv1 — 192.168.1.1] 1. Hostname srv1 и запуск контейнера со страницей студента
 hostnamectl set-hostname srv1
@@ -2059,7 +2077,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [DOCKER-SERVER srv — 192.168.1.1] 1. Hostname, установка Docker и Docker Compose
 hostnamectl set-hostname srv
@@ -2148,7 +2168,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [MANAGED srv — 192.168.1.2] 1. Hostname, SSH, sudo без пароля и пользователь sshuser
 hostnamectl set-hostname srv
@@ -2253,7 +2275,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [СЕРВЕР srv — 192.168.1.1] 1. Hostname srv и базовая входящая политика nftables (SSH + HTTP)
 hostnamectl set-hostname srv
@@ -2348,7 +2372,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [SERVER 2 srv2 — 192.168.1.2] 1. Hostname srv2 и подготовка узла хранения резервных копий
 hostnamectl set-hostname srv2
@@ -2437,7 +2463,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [BACKUP-SERVER srv2 — 192.168.1.2] 1. Hostname srv2, SSH и rsync (rsync обязателен на обоих узлах!)
 hostnamectl set-hostname srv2
@@ -2520,7 +2548,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [MON-SERVER srv — 192.168.1.1] 1. Hostname srv, развёртывание Prometheus и node_exporter
 hostnamectl set-hostname srv
@@ -2655,7 +2685,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [СЕРВЕР srv — 192.168.1.1] 1. Hostname srv, SSH с LogLevel VERBOSE (обязательно для v1.3!) и пользователь user1
 hostnamectl set-hostname srv
@@ -2725,7 +2757,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [NTP-SERVER srv — 192.168.1.1] 1. Hostname srv и настройка локального источника времени chrony
 hostnamectl set-hostname srv
@@ -2938,7 +2972,9 @@ EOF
       cat << 'EOF'
 # [БАЗОВАЯ СЕТЬ на свежих ВМ] В /etc/network/interfaces прописать свой IP из схемы:
 #   auto ens3 / iface ens3 inet static / address 192.168.1.<X>/24 (и auto ens4 / iface ens4 inet dhcp для apt)
-#   Применить на каждой ВМ: systemctl restart networking && ifup --force ens3 && ip -br a
+#   Применить на каждой ВМ:
+#     systemctl restart networking
+#     ifup --force ens3 && ip -br a
 
 # [DC srv.college.test — 192.168.1.1] 1. Hostname srv.college.test (!), домен COLLEGE.TEST, OU=students и учётки
 hostnamectl set-hostname srv.college.test
