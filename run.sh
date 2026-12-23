@@ -4,6 +4,7 @@
 # --- Внутренние функции (без exit, чтобы безопасно работать через source) ---
 
 _comp_cfg_alt=0
+_comp_cfg_abort=0
 _comp_cfg_int_s=0
 _comp_cfg_int_o=""
 _comp_cfg_exit_s=0
@@ -50,7 +51,7 @@ _comp_util_trap_set() {
     _comp_cfg_int_o=$(trap -p INT)
     _comp_cfg_int_s=1
   fi
-  trap '_comp_util_panic; _comp_util_trap_restore; return 0' INT
+  trap '_comp_cfg_abort=1; _comp_util_panic; _comp_util_trap_restore; return 0' INT
   if [[ "$_comp_cfg_exit_s" -eq 0 ]]; then
     _comp_cfg_exit_o=$(trap -p EXIT)
     _comp_cfg_exit_s=1
@@ -165,9 +166,9 @@ _comp_util_fin() {
            _comp_util_win _comp_util_pager \
            _comp_util_hints _comp_util_vars _comp_util_cfg _comp_util_hdr \
            _comp_util_find _comp_util_verify _comp_util_open_task \
-           _comp_util_lt _comp_util_st _comp_util_lh _comp_util_sh \
+           _comp_util_net_base _comp_util_lt _comp_util_st _comp_util_lh _comp_util_sh \
            _comp_util_tmenu _comp_util_ren 2>/dev/null || true
-  unset _comp_cfg_alt _comp_cfg_int_s _comp_cfg_int_o _comp_cfg_exit_s _comp_cfg_exit_o \
+  unset _comp_cfg_alt _comp_cfg_abort _comp_cfg_int_s _comp_cfg_int_o _comp_cfg_exit_s _comp_cfg_exit_o \
         _comp_cfg_hi_s _comp_cfg_hi_was _comp_cfg_hi_o \
         _comp_cfg_auth _comp_cfg_if _comp_cfg_wan \
         _comp_cfg_role _comp_cfg_init _comp_cfg_w _comp_cfg_max 2>/dev/null || true
@@ -175,7 +176,7 @@ _comp_util_fin() {
 
 # Однобуквенный быстрый вызов в текущей сессии (работает при запуске через source)
 m() {
-  _comp_util_main
+  _comp_util_main "$@"
 }
 
 # --- Инициализация UTF-8 и параметров стенда (ens3 остаётся нетронутым) ---
@@ -316,17 +317,24 @@ _comp_util_role_filter() {
 _comp_util_pager() {
   local title="$1"
   local content="$2"
+  local rc=0
 
   if command -v less >/dev/null 2>&1; then
     {
       _comp_util_sep
-      _comp_util_row "$title  (Стрелки/PgUp/PgDn, q — назад)"
+      _comp_util_row "$title  (Стрелки, q — назад, Ctrl+C — скрыть)"
       _comp_util_sep
       printf '%s\n' "$content"
-    } | LESSCHARSET=utf-8 LESSHISTFILE=- LESSSECURE=1 less -X -K
+    } | LESSCHARSET=utf-8 LESSHISTFILE=- LESSSECURE=1 less -X -K -S
+    rc=$?
+    if [[ "$rc" -eq 2 || "$rc" -eq 130 || "$_comp_cfg_abort" -eq 1 ]]; then
+      _comp_cfg_abort=1
+      return 2
+    fi
   else
     printf '%s\n' "$content" | more
   fi
+  return 0
 }
 
 _comp_util_win() {
@@ -4259,6 +4267,7 @@ _comp_util_verify() {
 _comp_util_tmenu() {
   local tinp tlist tpick tres i content title mlines ml
   while true; do
+    [[ "$_comp_cfg_abort" -eq 1 ]] && return 2
     _comp_util_alt_on
     clear 2>/dev/null || true
     _comp_util_sep
@@ -4273,6 +4282,7 @@ _comp_util_tmenu() {
       a|A|ф|Ф|l|L|д|Д|list|список)
         tlist=$(_comp_util_lh)
         _comp_util_pager "ТЕОРИЯ: ВСЕ 30 ВОПРОСОВ" "$tlist"
+        [[ "$_comp_cfg_abort" -eq 1 ]] && return 2
         read -rp "Номер вопроса (1..30) или Enter: " tpick
         if [[ "$tpick" =~ ^[tTтТ]?([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
           tpick="${BASH_REMATCH[1]}"
@@ -4306,6 +4316,7 @@ _comp_util_tmenu() {
     else
       _comp_util_pager "ПОИСК ПО ТЕОРИИ: $tinp" "$tres"
     fi
+    [[ "$_comp_cfg_abort" -eq 1 ]] && return 2
     read -rp "Номер вопроса (1..30) или Enter: " tpick
     if [[ "$tpick" =~ ^[tTтТ]?([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
       tpick="${BASH_REMATCH[1]}"
@@ -4370,60 +4381,29 @@ _comp_util_find() {
   fi
 }
 
-# Быстрое открытие задания (шорткаты 14a / 14s / 14c или карточка)
+# Мгновенное открытие полного задания в less (q — назад, Ctrl+C — сразу скрыть всё)
 _comp_util_open_task() {
   local choice="$1"
-  local direct_mode="${2:-card}"
   local role_use="${3:-$_comp_cfg_role}"
-  local level="2"
-  local rendered action
+  local rendered
 
-  if [[ "$direct_mode" == "pager" ]]; then
-    rendered=$(_comp_util_ren "$choice" "2" "$role_use")
-    _comp_util_pager "ЗАДАНИЕ $choice (роль: $(_comp_util_role_lbl "$role_use"))" "$rendered"
-    read -rp "[v] самопроверка | [f] сменить роль | [Enter] назад: " action
-    case "$action" in
-      v|V|м|М) _comp_util_verify "$choice" ;;
-      f|F|а|А) _comp_util_role_ask; _comp_util_open_task "$choice" "pager" "$_comp_cfg_role" ;;
-    esac
-    return
-  fi
-
-  echo ""
-  echo "Режим задания №$choice: [1] Базовый  [2] Полный (+ усложнение и защита)"
-  read -rp "Выбор [1/2, по умолч. 2]: " level
-  [[ "$level" != "1" ]] && level="2"
-
-  while true; do
-    rendered=$(_comp_util_ren "$choice" "$level" "$_comp_cfg_role")
-    _comp_util_win "ЗАДАНИЕ $choice (режим $level | роль: $(_comp_util_role_lbl))" "$rendered"
-    echo "Действие: [a] весь текст | [v] проверить | [f] роль | [Enter] назад"
-    read -rp "Выбор: " action
-    case "$action" in
-      a|A|ф|Ф)
-        _comp_util_pager "ЗАДАНИЕ $choice (режим $level | роль: $(_comp_util_role_lbl))" "$rendered"
-        ;;
-      v|V|м|М)
-        _comp_util_verify "$choice"
-        ;;
-      f|F|а|А)
-        _comp_util_role_ask
-        ;;
-      *)
-        break
-        ;;
-    esac
-  done
+  rendered=$(_comp_util_ren "$choice" "2" "$role_use")
+  _comp_util_pager "ЗАДАНИЕ $choice (роль: $(_comp_util_role_lbl "$role_use"))" "$rendered"
 }
 
 _comp_util_main() {
+  _comp_cfg_abort=0
   _comp_util_init
   _comp_util_strip
   _comp_util_trap_set
   _comp_util_alt_on
 
-  local input pick local_list tnum
+  local input="${1:-}" pick local_list tnum
   while true; do
+    if [[ "$_comp_cfg_abort" -eq 1 ]]; then
+      _comp_util_panic
+      break
+    fi
     _comp_util_alt_on
     _comp_util_hdr
 
@@ -4433,9 +4413,13 @@ _comp_util_main() {
       echo ""
     fi
 
-    read -rp "Ввод (1..30 | 14a/14s/14c/v14 | слово | [a]/[t]/[f]/[p]/[x]/[z]/[q]): " input || break
+    if [[ -z "$input" ]]; then
+      read -rp "Ввод (0=сеть | 1..30 | t1..t30 | v1..v30 | [a]/[f]/[p]/[z] | Ctrl+C=скрыть): " input || break
+    fi
 
-    case "$input" in
+    local cur="$input"
+    input=""
+    case "$cur" in
       q|Q|й|Й|exit|выход)
         _comp_util_alt_off
         _comp_util_strip
@@ -4464,6 +4448,7 @@ _comp_util_main() {
         ;;
       p|P|з|З|set|setup)
         _comp_util_cfg
+        [[ "$_comp_cfg_abort" -eq 1 ]] && { _comp_util_panic; break; }
         read -rp "Enter — назад..." _
         continue
         ;;
@@ -4474,6 +4459,7 @@ _comp_util_main() {
       a|A|ф|Ф|l|L|д|Д|list|список)
         local_list=$(_comp_util_lt)
         _comp_util_pager "ПРАКТИКА: ВСЕ 30 ЗАДАНИЙ" "$local_list"
+        [[ "$_comp_cfg_abort" -eq 1 ]] && { _comp_util_panic; break; }
         read -rp "Задание (1..30 | 14a | 14s | 14c | v14) или Enter: " pick
         if [[ -n "$pick" ]]; then
           input="$pick"
@@ -4484,20 +4470,20 @@ _comp_util_main() {
     esac
 
     # Прямой переход к теории: t1..t30 или т1..т30
-    if [[ "$input" =~ ^[tTтТ]([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
+    if [[ "$cur" =~ ^[tTтТ]([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
       tnum="${BASH_REMATCH[1]}"
       _comp_util_pager "ТЕОРИЯ #$tnum" "$(_comp_util_sh "$tnum")"
       continue
     fi
 
     # Прямая самопроверка: v1..v30 или м1..м30
-    if [[ "$input" =~ ^[vVмМ]([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
+    if [[ "$cur" =~ ^[vVмМ]([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
       _comp_util_verify "${BASH_REMATCH[1]}"
       continue
     fi
 
     # Быстрые шорткаты открытия в less: 14a (весь текст), 14s (только Сервер), 14c (только Клиент)
-    if [[ "$input" =~ ^([1-9]|[12][0-9]|30|0[1-9])([aAsScCфФыЫсС])$ ]]; then
+    if [[ "$cur" =~ ^([1-9]|[12][0-9]|30|0[1-9])([aAsScCфФыЫсС])$ ]]; then
       local s_num="${BASH_REMATCH[1]}"
       local s_mod="${BASH_REMATCH[2]}"
       case "$s_mod" in
@@ -4509,14 +4495,15 @@ _comp_util_main() {
     fi
 
     # Обычный номер задания 1..30
-    if [[ "$input" =~ ^([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
-      _comp_util_open_task "$input" "card" "$_comp_cfg_role"
+    if [[ "$cur" =~ ^([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
+      _comp_util_open_task "$cur" "card" "$_comp_cfg_role"
       continue
     fi
 
     # Поиск по ключевому слову (практика + теория без обрезки строк)
-    [[ -z "$input" ]] && continue
-    _comp_util_find "$input"
+    [[ -z "$cur" ]] && continue
+    _comp_util_find "$cur"
+    [[ "$_comp_cfg_abort" -eq 1 ]] && { _comp_util_panic; break; }
     read -rp "Выбор (1..30 | 14a/14s/14c/v14 | t1..t30 | Enter): " pick
     [[ -z "$pick" ]] && continue
     if [[ "$pick" =~ ^[tTтТ]([1-9]|[12][0-9]|30|0[1-9])$ ]]; then
