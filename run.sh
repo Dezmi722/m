@@ -194,7 +194,7 @@ _comp_util_init() {
   fi
 
   if [[ -z "${_comp_cfg_if:-}" ]]; then
-    _comp_cfg_auth="Дробышевский И.И. 9САД-2.24"
+    _comp_cfg_auth="[ВПИШИ_ФАМИЛИЮ] 9САД-2.24"
     _comp_cfg_if="ens3"
     _comp_cfg_wan=""
     _comp_cfg_role="all"
